@@ -1,0 +1,13 @@
+[]
+from data import read_json, write_json
+
+def add_to_cart(user_id, product_id, qty):
+    carts = read_json("carts.json")
+
+    carts.append({
+        "user_id": user_id,
+        "product_id": product_id,
+        "qty": qty
+    })
+
+    write_json("carts.json", carts)

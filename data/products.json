@@ -1,0 +1,15 @@
+[]
+[
+  {
+    "id": 1,
+    "restaurant_id": 1,
+    "name": "بركر لحم",
+    "price": 8000
+  },
+  {
+    "id": 2,
+    "restaurant_id": 1,
+    "name": "بيبسي",
+    "price": 1000
+  }
+]
