@@ -1,0 +1,1 @@
+- [FoodoralQ catalog source](foodoralq-catalog-source.md) — the website reads active restaurant menus through a separate read-only API; keep the Telegram bot isolated.

@@ -122,57 +122,121 @@
   </div>
 
   <script>
-    const restaurants = [
-      { id: 1, name: "مطعم الغزال", emoji: "🍽️" },
-      { id: 2, name: "مطعم النجوم", emoji: "⭐" },
-      { id: 3, name: "مطعم تازه", emoji: "🥗" },
-      { id: 4, name: "مطعم الشيف", emoji: "👨‍🍳" },
-      { id: 5, name: "مطعم لقمة", emoji: "🍔" }
-    ];
-
-    const products = [
-      { restaurant: 1, name: "بيتزا لحم", category: "بيتزا", price: 10000, emoji: "🍕" },
-      { restaurant: 1, name: "بركر لحم", category: "بركر", price: 8000, emoji: "🍔" },
-      { restaurant: 1, name: "مشاوي مشكلة", category: "مشاوي", price: 15000, emoji: "🥩" },
-      { restaurant: 1, name: "تكة دجاج", category: "مشاوي", price: 13000, emoji: "🍗" },
-      { restaurant: 2, name: "بيتزا دجاج", category: "بيتزا", price: 9000, emoji: "🍕" },
-      { restaurant: 2, name: "بركر دجاج", category: "بركر", price: 7000, emoji: "🍔" },
-      { restaurant: 3, name: "سلطة طازجة", category: "شرقي", price: 5000, emoji: "🥗" },
-      { restaurant: 4, name: "برياني", category: "شرقي", price: 8000, emoji: "🍛" },
-      { restaurant: 5, name: "دولمة", category: "شرقي", price: 9000, emoji: "🍲" }
-    ];
-
-    let restaurantId = 1;
+    let restaurants = [];
+    let products = [];
+    let restaurantId = null;
     let category = "الكل";
     let cart = [];
+    let restaurantsLoading = true;
+    let restaurantsError = "";
+    let menuLoading = false;
+    let menuError = "";
+    let menuRequestId = 0;
 
     function money(n) { return n.toLocaleString("en-US"); }
 
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[character]));
+    }
+
+    function categoryEmoji(name) {
+      return name.match(/\p{Extended_Pictographic}/u)?.[0] || "🍽️";
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url, {
+        headers: { "Accept": "application/json" },
+        cache: "no-store"
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error("تعذر تحميل بيانات المنيو حالياً.");
+      return payload;
+    }
+
     function renderRestaurants() {
+      if (restaurantsLoading) {
+        document.getElementById("restaurants").innerHTML =
+          `<p class="empty">جارٍ تحميل المطاعم...</p>`;
+        return;
+      }
+      if (restaurantsError) {
+        document.getElementById("restaurants").innerHTML =
+          `<p class="empty">${escapeHtml(restaurantsError)}</p>`;
+        return;
+      }
+      if (!restaurants.length) {
+        document.getElementById("restaurants").innerHTML =
+          `<p class="empty">لا توجد مطاعم متاحة حالياً.</p>`;
+        return;
+      }
       document.getElementById("restaurants").innerHTML = restaurants.map(r => `
-        <button class="restaurant ${r.id === restaurantId ? "active" : ""}"
-          onclick="selectRestaurant(${r.id})">
-          <span class="emoji">${r.emoji}</span>
-          <strong>${r.name}</strong>
+        <button class="restaurant ${String(r.id) === restaurantId ? "active" : ""}"
+          data-restaurant-id="${escapeHtml(r.id)}">
+          <span class="emoji">🍽️</span>
+          <strong>${escapeHtml(r.name)}</strong>
           <small>عرض المنيو ←</small>
         </button>`).join("");
     }
 
-    function selectRestaurant(id) {
-      restaurantId = id;
+    async function selectRestaurant(id) {
+      const requestId = ++menuRequestId;
+      restaurantId = String(id);
       category = "الكل";
+      products = [];
+      menuError = "";
+      menuLoading = true;
       renderRestaurants();
       renderCategories();
       renderProducts();
+
+      try {
+        const payload = await fetchJson(
+          `/api/restaurants/${encodeURIComponent(restaurantId)}/menu`
+        );
+        if (requestId !== menuRequestId) return;
+        if (!Array.isArray(payload?.categories)) {
+          throw new Error("تعذر تحميل بيانات المنيو حالياً.");
+        }
+        products = payload.categories.flatMap(section =>
+          (Array.isArray(section.products) ? section.products : []).map(product => ({
+            name: String(product.name),
+            category: String(section.name),
+            price: Number(product.price),
+            available: product.available !== false,
+            emoji: categoryEmoji(String(section.name))
+          }))
+        );
+      } catch (error) {
+        if (requestId === menuRequestId) {
+          menuError = error.message || "تعذر تحميل بيانات المنيو حالياً.";
+        }
+      } finally {
+        if (requestId === menuRequestId) {
+          menuLoading = false;
+          renderRestaurants();
+          renderCategories();
+          renderProducts();
+        }
+      }
     }
 
     function renderCategories() {
+      if (!restaurantId || menuLoading || menuError) {
+        document.getElementById("categories").innerHTML = "";
+        return;
+      }
       const cats = ["الكل", ...new Set(
-        products.filter(p => p.restaurant === restaurantId).map(p => p.category)
+        products.filter(p => p.available).map(p => p.category)
       )];
       document.getElementById("categories").innerHTML = cats.map(c => `
         <button class="category ${category === c ? "active" : ""}"
-          onclick="selectCategory('${c}')">${c}</button>`).join("");
+          data-category="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("");
     }
 
     function selectCategory(c) {
@@ -182,28 +246,42 @@
     }
 
     function renderProducts() {
+      const container = document.getElementById("products");
+      if (menuLoading) {
+        container.innerHTML = `<p class="empty">جارٍ تحميل الوجبات...</p>`;
+        return;
+      }
+      if (menuError) {
+        container.innerHTML = `<p class="empty">${escapeHtml(menuError)}</p>`;
+        return;
+      }
+      if (!restaurantId) {
+        container.innerHTML = `<p class="empty">اختر مطعماً لعرض الوجبات.</p>`;
+        return;
+      }
       const search = document.getElementById("search").value.trim();
       const list = products.filter(p =>
-        p.restaurant === restaurantId &&
+        p.available &&
         (category === "الكل" || p.category === category) &&
         p.name.includes(search)
       );
 
-      document.getElementById("products").innerHTML = list.length ? list.map((p, i) => `
+      container.innerHTML = list.length ? list.map(p => `
         <div class="product">
           <div class="food">${p.emoji}</div>
-          <h3>${p.name}</h3>
-          <p>${p.category}</p>
+          <h3>${escapeHtml(p.name)}</h3>
+          <p>${escapeHtml(p.category)}</p>
           <div class="price">${money(p.price)} د.ع</div>
-          <button class="add" onclick="addToCart(${products.indexOf(p)})">+ أضف للسلة</button>
+          <button class="add" data-product-index="${products.indexOf(p)}">+ أضف للسلة</button>
         </div>`).join("") : `<p class="empty">ماكو وجبات مطابقة حالياً.</p>`;
     }
 
     function addToCart(i) {
       const p = products[i];
-      const item = cart.find(x => x.restaurant === p.restaurant && x.name === p.name);
+      if (!p || !p.available) return;
+      const item = cart.find(x => x.restaurant === restaurantId && x.name === p.name);
       if (item) item.qty++;
-      else cart.push({ ...p, qty: 1 });
+      else cart.push({ ...p, restaurant: restaurantId, qty: 1 });
       updateCart();
     }
 
@@ -214,11 +292,11 @@
       document.getElementById("cartTotal").textContent = money(total);
       document.getElementById("cartItems").innerHTML = cart.map((x, i) => `
         <div class="cartrow">
-          <span>${x.name}<br><small>${money(x.price)} د.ع</small></span>
+          <span>${escapeHtml(x.name)}<br><small>${money(x.price)} د.ع</small></span>
           <span class="qty">
-            <button onclick="changeQty(${i},1)">+</button>
+            <button data-cart-index="${i}" data-delta="1">+</button>
             ${x.qty}
-            <button onclick="changeQty(${i},-1)">−</button>
+            <button data-cart-index="${i}" data-delta="-1">−</button>
           </span>
         </div>`).join("");
       document.getElementById("totalLine").textContent = "المجموع: " + money(total) + " د.ع";
@@ -240,10 +318,50 @@
       alert("هذه نسخة تجريبية. ربط إرسال الطلبات وقاعدة البيانات راح يكون بالمرحلة التالية.");
     }
 
-    renderRestaurants();
-    renderCategories();
-    renderProducts();
+    document.getElementById("restaurants").addEventListener("click", event => {
+      const button = event.target.closest("[data-restaurant-id]");
+      if (button) selectRestaurant(button.dataset.restaurantId);
+    });
+    document.getElementById("categories").addEventListener("click", event => {
+      const button = event.target.closest("[data-category]");
+      if (button) selectCategory(button.dataset.category);
+    });
+    document.getElementById("products").addEventListener("click", event => {
+      const button = event.target.closest("[data-product-index]");
+      if (button) addToCart(Number(button.dataset.productIndex));
+    });
+    document.getElementById("cartItems").addEventListener("click", event => {
+      const button = event.target.closest("[data-cart-index]");
+      if (button) {
+        changeQty(Number(button.dataset.cartIndex), Number(button.dataset.delta));
+      }
+    });
+
     updateCart();
+    fetchJson("/api/restaurants").then(payload => {
+      if (!Array.isArray(payload?.restaurants)) {
+        throw new Error("تعذر تحميل المطاعم حالياً.");
+      }
+      restaurants = payload.restaurants;
+      restaurantsLoading = false;
+      if (!restaurants.length) {
+        restaurantId = null;
+        products = [];
+        renderRestaurants();
+        renderCategories();
+        renderProducts();
+        return;
+      }
+      restaurantId = String(restaurants[0].id);
+      renderRestaurants();
+      selectRestaurant(restaurantId);
+    }).catch(error => {
+      restaurantsLoading = false;
+      restaurantsError = error.message || "تعذر تحميل المطاعم حالياً.";
+      renderRestaurants();
+      renderCategories();
+      renderProducts();
+    });
   </script>
 </body>
 </html>

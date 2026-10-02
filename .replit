@@ -1,4 +1,4 @@
-modules = ["python-3.11"]
+modules = ["python-3.11", "nodejs-24"]
 
 [deployment]
 deploymentTarget = "cloudrun"
@@ -35,10 +35,10 @@ args = "FoodoralQ web preview"
 name = "FoodoralQ web preview"
 author = "agent"
 
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "python -m http.server 5000 --bind 0.0.0.0 --directory foodoralq-app"
-waitForPort = 5000
-
 [workflows.workflow.metadata]
 outputType = "webview"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python foodoralq_server.py"
+waitForPort = 5000
