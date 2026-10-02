@@ -1,28 +1,44 @@
-modules = ["nodejs-24", "python-3.11"]
+modules = ["python-3.11"]
 
 [deployment]
-router = "application"
-deploymentTarget = "autoscale"
+deploymentTarget = "cloudrun"
 
-[deployment.postBuild]
-args = ["pnpm", "store", "prune"]
-env = { "CI" = "true" }
+[deployment.run]
+args = ["sh", "-c", "/nix/store/s4ckxp77ljlikarkka88ba7qr5mlka97-python3-wrapper/bin/python3 $file"]
+
+[deployment.run.env]
+file = "main.py"
+
+[nix]
+
+[[ports]]
+localPort = 5000
+externalPort = 5000
+
+[[ports]]
+localPort = 8000
+externalPort = 80
 
 [workflows]
 runButton = "Project"
 
-[agent]
-stack = "PNPM_WORKSPACE"
-expertMode = true
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
 
-[postMerge]
-path = "scripts/post-merge.sh"
-timeoutMs = 20000
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "FoodoralQ web preview"
 
-[[ports]]
-localPort = 8080
-externalPort = 8080
+[[workflows.workflow]]
+name = "FoodoralQ web preview"
+author = "agent"
 
-[[ports]]
-localPort = 8081
-externalPort = 80
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python -m http.server 5000 --bind 0.0.0.0 --directory foodoralq-app"
+waitForPort = 5000
+
+[workflows.workflow.metadata]
+outputType = "webview"

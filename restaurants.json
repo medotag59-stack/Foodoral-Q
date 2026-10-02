@@ -1,0 +1,16 @@
+[
+    {
+        "id": "3",
+        "name": "مطعم الدانة",
+        "available": true,
+        "manager_id": null,
+        "manager_name": null
+    },
+    {
+        "id": "4",
+        "name": "ريوكاتي",
+        "available": true,
+        "manager_id": "2134149149",
+        "manager_name": null
+    }
+]

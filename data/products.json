@@ -1,15 +1,10 @@
-[]
 [
-  {
-    "id": 1,
-    "restaurant_id": 1,
-    "name": "بركر لحم",
-    "price": 8000
-  },
-  {
-    "id": 2,
-    "restaurant_id": 1,
-    "name": "بيبسي",
-    "price": 1000
-  }
+  {"id":1,"category":"🍕 بيتزا","name":"بيتزا لحم","price":10000},
+  {"id":2,"category":"🍕 بيتزا","name":"بيتزا دجاج","price":9000},
+
+  {"id":3,"category":"🍔 بركر","name":"بركر لحم","price":8000},
+  {"id":4,"category":"🍔 بركر","name":"بركر دجاج","price":7000},
+
+  {"id":5,"category":"🍢 مشاوي","name":"كباب","price":12000},
+  {"id":6,"category":"🍢 مشاوي","name":"تكة","price":13000}
 ]

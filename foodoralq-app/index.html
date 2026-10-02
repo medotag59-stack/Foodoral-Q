@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102c24">
+  <title>FoodoralQ | فودورال كيو</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Arial, sans-serif;
+      background: #f5f6f3; color: #18251f;
+    }
+    header {
+      background: #102c24; color: white;
+      padding: 25px 20px 30px; border-radius: 0 0 25px 25px;
+    }
+    .brand { font-size: 27px; font-weight: bold; }
+    .brand span { color: #f5b942; }
+    header p { color: #d7e3dc; margin-bottom: 20px; }
+    .search {
+      width: 100%; padding: 14px; border: 0;
+      border-radius: 12px; font-size: 16px;
+    }
+    main { padding: 20px 16px 100px; }
+    h2 { font-size: 21px; margin: 23px 0 14px; }
+    .restaurants {
+      display: flex; gap: 12px; overflow-x: auto;
+      padding-bottom: 5px;
+    }
+    .restaurant {
+      min-width: 125px; background: white;
+      border: 2px solid transparent; border-radius: 15px;
+      padding: 15px 10px; text-align: center;
+      cursor: pointer; box-shadow: 0 3px 12px #00000008;
+    }
+    .restaurant.active { border-color: #1e7654; }
+    .restaurant .emoji { font-size: 30px; }
+    .restaurant strong { display: block; margin-top: 8px; }
+    .restaurant small { color: #68766e; display: block; margin-top: 5px; }
+    .categories {
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .category {
+      border: 0; background: white; padding: 10px 15px;
+      border-radius: 20px; cursor: pointer; font-size: 14px;
+    }
+    .category.active { background: #1e7654; color: white; }
+    .products {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    }
+    .product {
+      background: white; border-radius: 16px; padding: 12px;
+      box-shadow: 0 3px 12px #00000008;
+    }
+    .food { font-size: 44px; text-align: center; padding: 10px; }
+    .product h3 { font-size: 16px; margin: 5px 0; }
+    .product p { color: #718078; font-size: 12px; margin: 7px 0; }
+    .price { color: #1e7654; font-weight: bold; margin: 12px 0; }
+    .add {
+      width: 100%; border: 0; border-radius: 10px;
+      padding: 11px; color: white; background: #1e7654;
+      font-size: 15px; cursor: pointer;
+    }
+    .empty { color: #748078; text-align: center; padding: 20px; }
+    .cartbar {
+      position: fixed; bottom: 0; right: 0; left: 0;
+      padding: 12px 16px; background: white;
+      border-top: 1px solid #e2e6e1;
+    }
+    .cartbutton {
+      width: 100%; padding: 15px; border: 0;
+      border-radius: 13px; background: #102c24;
+      color: white; font-size: 16px; cursor: pointer;
+    }
+    .cartitems { margin-top: 12px; }
+    .cartrow {
+      display: flex; align-items: center;
+      justify-content: space-between; gap: 8px;
+      padding: 10px 0; border-bottom: 1px solid #eee;
+    }
+    .qty button {
+      border: 0; border-radius: 7px; padding: 6px 10px;
+      background: #e8eee9; font-size: 16px;
+    }
+    .checkout {
+      width: 100%; padding: 13px; border: 0;
+      border-radius: 10px; background: #1e7654;
+      color: white; margin-top: 12px; font-size: 16px;
+    }
+    .note { font-size: 12px; color: #7a847e; text-align: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Foodoral<span>Q</span> 🍽️</div>
+    <p>طلبك المفضل، من مطعمك المفضل</p>
+    <input id="search" class="search" placeholder="ابحث عن وجبتك..." oninput="renderProducts()">
+  </header>
+
+  <main>
+    <h2>🏪 اختار المطعم</h2>
+    <div id="restaurants" class="restaurants"></div>
+
+    <h2>📋 أقسام المنيو</h2>
+    <div id="categories" class="categories"></div>
+
+    <h2>🍔 الوجبات</h2>
+    <div id="products" class="products"></div>
+    <p class="note">هذه نسخة تجريبية ببيانات توضيحية.</p>
+  </main>
+
+  <div class="cartbar">
+    <button class="cartbutton" onclick="toggleCart()">
+      🛒 سلة الطلب <span id="cartCount">0</span> · <span id="cartTotal">0</span> د.ع
+    </button>
+    <div id="cartPanel" hidden>
+      <div id="cartItems" class="cartitems"></div>
+      <p id="totalLine"></p>
+      <button class="checkout" onclick="checkout()">متابعة الطلب</button>
+    </div>
+  </div>
+
+  <script>
+    const restaurants = [
+      { id: 1, name: "مطعم الغزال", emoji: "🍽️" },
+      { id: 2, name: "مطعم النجوم", emoji: "⭐" },
+      { id: 3, name: "مطعم تازه", emoji: "🥗" },
+      { id: 4, name: "مطعم الشيف", emoji: "👨‍🍳" },
+      { id: 5, name: "مطعم لقمة", emoji: "🍔" }
+    ];
+
+    const products = [
+      { restaurant: 1, name: "بيتزا لحم", category: "بيتزا", price: 10000, emoji: "🍕" },
+      { restaurant: 1, name: "بركر لحم", category: "بركر", price: 8000, emoji: "🍔" },
+      { restaurant: 1, name: "مشاوي مشكلة", category: "مشاوي", price: 15000, emoji: "🥩" },
+      { restaurant: 1, name: "تكة دجاج", category: "مشاوي", price: 13000, emoji: "🍗" },
+      { restaurant: 2, name: "بيتزا دجاج", category: "بيتزا", price: 9000, emoji: "🍕" },
+      { restaurant: 2, name: "بركر دجاج", category: "بركر", price: 7000, emoji: "🍔" },
+      { restaurant: 3, name: "سلطة طازجة", category: "شرقي", price: 5000, emoji: "🥗" },
+      { restaurant: 4, name: "برياني", category: "شرقي", price: 8000, emoji: "🍛" },
+      { restaurant: 5, name: "دولمة", category: "شرقي", price: 9000, emoji: "🍲" }
+    ];
+
+    let restaurantId = 1;
+    let category = "الكل";
+    let cart = [];
+
+    function money(n) { return n.toLocaleString("en-US"); }
+
+    function renderRestaurants() {
+      document.getElementById("restaurants").innerHTML = restaurants.map(r => `
+        <button class="restaurant ${r.id === restaurantId ? "active" : ""}"
+          onclick="selectRestaurant(${r.id})">
+          <span class="emoji">${r.emoji}</span>
+          <strong>${r.name}</strong>
+          <small>عرض المنيو ←</small>
+        </button>`).join("");
+    }
+
+    function selectRestaurant(id) {
+      restaurantId = id;
+      category = "الكل";
+      renderRestaurants();
+      renderCategories();
+      renderProducts();
+    }
+
+    function renderCategories() {
+      const cats = ["الكل", ...new Set(
+        products.filter(p => p.restaurant === restaurantId).map(p => p.category)
+      )];
+      document.getElementById("categories").innerHTML = cats.map(c => `
+        <button class="category ${category === c ? "active" : ""}"
+          onclick="selectCategory('${c}')">${c}</button>`).join("");
+    }
+
+    function selectCategory(c) {
+      category = c;
+      renderCategories();
+      renderProducts();
+    }
+
+    function renderProducts() {
+      const search = document.getElementById("search").value.trim();
+      const list = products.filter(p =>
+        p.restaurant === restaurantId &&
+        (category === "الكل" || p.category === category) &&
+        p.name.includes(search)
+      );
+
+      document.getElementById("products").innerHTML = list.length ? list.map((p, i) => `
+        <div class="product">
+          <div class="food">${p.emoji}</div>
+          <h3>${p.name}</h3>
+          <p>${p.category}</p>
+          <div class="price">${money(p.price)} د.ع</div>
+          <button class="add" onclick="addToCart(${products.indexOf(p)})">+ أضف للسلة</button>
+        </div>`).join("") : `<p class="empty">ماكو وجبات مطابقة حالياً.</p>`;
+    }
+
+    function addToCart(i) {
+      const p = products[i];
+      const item = cart.find(x => x.restaurant === p.restaurant && x.name === p.name);
+      if (item) item.qty++;
+      else cart.push({ ...p, qty: 1 });
+      updateCart();
+    }
+
+    function updateCart() {
+      const count = cart.reduce((s, x) => s + x.qty, 0);
+      const total = cart.reduce((s, x) => s + x.price * x.qty, 0);
+      document.getElementById("cartCount").textContent = count;
+      document.getElementById("cartTotal").textContent = money(total);
+      document.getElementById("cartItems").innerHTML = cart.map((x, i) => `
+        <div class="cartrow">
+          <span>${x.name}<br><small>${money(x.price)} د.ع</small></span>
+          <span class="qty">
+            <button onclick="changeQty(${i},1)">+</button>
+            ${x.qty}
+            <button onclick="changeQty(${i},-1)">−</button>
+          </span>
+        </div>`).join("");
+      document.getElementById("totalLine").textContent = "المجموع: " + money(total) + " د.ع";
+    }
+
+    function changeQty(i, delta) {
+      cart[i].qty += delta;
+      if (cart[i].qty <= 0) cart.splice(i, 1);
+      updateCart();
+    }
+
+    function toggleCart() {
+      const panel = document.getElementById("cartPanel");
+      panel.hidden = !panel.hidden;
+    }
+
+    function checkout() {
+      if (!cart.length) return alert("السلة فارغة، أضف وجبة أولاً.");
+      alert("هذه نسخة تجريبية. ربط إرسال الطلبات وقاعدة البيانات راح يكون بالمرحلة التالية.");
+    }
+
+    renderRestaurants();
+    renderCategories();
+    renderProducts();
+    updateCart();
+  </script>
+</body>
+</html>
