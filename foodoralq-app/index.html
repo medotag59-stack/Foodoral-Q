@@ -67,6 +67,7 @@
       position: fixed; bottom: 0; right: 0; left: 0;
       padding: 12px 16px; background: white;
       border-top: 1px solid #e2e6e1;
+      max-height: 78vh; overflow-y: auto;
     }
     .cartbutton {
       width: 100%; padding: 15px; border: 0;
@@ -88,6 +89,38 @@
       border-radius: 10px; background: #1e7654;
       color: white; margin-top: 12px; font-size: 16px;
     }
+    .checkout-form { margin-top: 12px; }
+    .checkout-form > label:not(.consent) {
+      display: block; margin-top: 12px; font-weight: bold;
+    }
+    .checkout-form input[type="tel"] {
+      width: 100%; padding: 12px; margin-top: 7px;
+      border: 1px solid #d7ded8; border-radius: 9px;
+      font-size: 16px; direction: ltr; text-align: right;
+    }
+    .location-button {
+      width: 100%; padding: 12px; margin-top: 7px;
+      border: 0; border-radius: 9px; background: #e8eee9;
+      color: #18251f; font-size: 15px; cursor: pointer;
+    }
+    .add:disabled, .checkout:disabled, .location-button:disabled {
+      opacity: .6; cursor: wait;
+    }
+    .location-status, .order-status { color: #68766e; font-size: 13px; }
+    .consent {
+      display: flex; align-items: flex-start; gap: 8px;
+      margin-top: 13px; font-size: 13px; line-height: 1.6;
+    }
+    .consent input { margin-top: 4px; }
+    .honeypot {
+      position: fixed; left: -10000px; top: auto;
+      width: 1px; height: 1px; opacity: 0;
+    }
+    .order-result {
+      margin-top: 12px; padding: 12px;
+      border-radius: 10px; background: #f5f6f3;
+    }
+    .order-result h3 { margin: 0 0 8px; }
     .note { font-size: 12px; color: #7a847e; text-align: center; }
   </style>
 </head>
@@ -107,7 +140,7 @@
 
     <h2>🍔 الوجبات</h2>
     <div id="products" class="products"></div>
-    <p class="note">هذه نسخة تجريبية ببيانات توضيحية.</p>
+    <p class="note">يتأكد النظام من السعر والتوفر عند إرسال الطلب.</p>
   </main>
 
   <div class="cartbar">
@@ -118,6 +151,25 @@
       <div id="cartItems" class="cartitems"></div>
       <p id="totalLine"></p>
       <button class="checkout" onclick="checkout()">متابعة الطلب</button>
+      <form id="checkoutForm" class="checkout-form" hidden>
+        <label for="orderPhone">رقم الهاتف</label>
+        <input id="orderPhone" type="tel" inputmode="tel" autocomplete="tel"
+          maxlength="32" placeholder="07xxxxxxxxx" required>
+        <label>موقع التوصيل</label>
+        <button id="locationButton" class="location-button" type="button">📍 تحديد موقعي</button>
+        <p id="locationStatus" class="location-status">الموقع مطلوب لإرسال الطلب.</p>
+        <label class="consent">
+          <input id="orderConsent" type="checkbox" required>
+          <span>أوافق على مشاركة رقم هاتفي وموقعي مع المطعم المختار والمشرف لمعالجة الطلب والتوصيل.</span>
+        </label>
+        <label class="honeypot" aria-hidden="true">
+          اترك هذا الحقل فارغاً
+          <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+        </label>
+        <button id="submitOrder" class="checkout" type="submit">إرسال الطلب</button>
+        <p id="checkoutStatus" class="order-status" role="status" aria-live="polite"></p>
+      </form>
+      <div id="orderResult" class="order-result" hidden></div>
     </div>
   </div>
 
@@ -132,6 +184,13 @@
     let menuLoading = false;
     let menuError = "";
     let menuRequestId = 0;
+    let checkoutLocation = null;
+    let checkoutSubmissionId = null;
+    let pendingOrderPayload = null;
+    let orderSubmissionPending = false;
+    let checkoutBusy = false;
+    let orderTrackingToken = null;
+    let orderTrackingTimer = null;
 
     function money(n) { return n.toLocaleString("en-US"); }
 
@@ -185,6 +244,11 @@
     }
 
     async function selectRestaurant(id) {
+      if (orderSubmissionPending) return;
+      if (cart.some(item => item.restaurant !== String(id))) {
+        alert("السلة مرتبطة بمطعم آخر. أفرغ السلة أولاً لتغيير المطعم.");
+        return;
+      }
       const requestId = ++menuRequestId;
       restaurantId = String(id);
       category = "الكل";
@@ -272,14 +336,24 @@
           <h3>${escapeHtml(p.name)}</h3>
           <p>${escapeHtml(p.category)}</p>
           <div class="price">${money(p.price)} د.ع</div>
-          <button class="add" data-product-index="${products.indexOf(p)}">+ أضف للسلة</button>
+          <button class="add" data-product-index="${products.indexOf(p)}"
+            ${orderSubmissionPending ? "disabled" : ""}>+ أضف للسلة</button>
         </div>`).join("") : `<p class="empty">ماكو وجبات مطابقة حالياً.</p>`;
     }
 
     function addToCart(i) {
+      if (orderSubmissionPending) return;
       const p = products[i];
       if (!p || !p.available) return;
-      const item = cart.find(x => x.restaurant === restaurantId && x.name === p.name);
+      if (cart.some(x => x.restaurant !== restaurantId)) {
+        alert("لا يمكن جمع طلبات من مطعمين في سلة واحدة.");
+        return;
+      }
+      const item = cart.find(
+        x => x.restaurant === restaurantId &&
+          x.category === p.category &&
+          x.name === p.name
+      );
       if (item) item.qty++;
       else cart.push({ ...p, restaurant: restaurantId, qty: 1 });
       updateCart();
@@ -294,15 +368,18 @@
         <div class="cartrow">
           <span>${escapeHtml(x.name)}<br><small>${money(x.price)} د.ع</small></span>
           <span class="qty">
-            <button data-cart-index="${i}" data-delta="1">+</button>
+            <button data-cart-index="${i}" data-delta="1"
+              ${orderSubmissionPending ? "disabled" : ""}>+</button>
             ${x.qty}
-            <button data-cart-index="${i}" data-delta="-1">−</button>
+            <button data-cart-index="${i}" data-delta="-1"
+              ${orderSubmissionPending ? "disabled" : ""}>−</button>
           </span>
         </div>`).join("");
       document.getElementById("totalLine").textContent = "المجموع: " + money(total) + " د.ع";
     }
 
     function changeQty(i, delta) {
+      if (orderSubmissionPending) return;
       cart[i].qty += delta;
       if (cart[i].qty <= 0) cart.splice(i, 1);
       updateCart();
@@ -314,8 +391,239 @@
     }
 
     function checkout() {
+      if (orderSubmissionPending) {
+        document.getElementById("checkoutForm").hidden = false;
+        return;
+      }
       if (!cart.length) return alert("السلة فارغة، أضف وجبة أولاً.");
-      alert("هذه نسخة تجريبية. ربط إرسال الطلبات وقاعدة البيانات راح يكون بالمرحلة التالية.");
+      document.getElementById("orderResult").hidden = true;
+      document.getElementById("checkoutForm").hidden = false;
+      document.getElementById("checkoutStatus").textContent = "";
+    }
+
+    function orderErrorMessage(code) {
+      const messages = {
+        invalid_phone: "أدخل رقم هاتف صحيحاً من 8 إلى 15 رقماً.",
+        location_required: "حدد موقع التوصيل قبل إرسال الطلب.",
+        invalid_location: "تعذر التحقق من الموقع. حاول تحديده مرة أخرى.",
+        consent_required: "وافق على مشاركة بيانات التوصيل لإرسال الطلب.",
+        restaurant_unavailable: "المطعم غير متاح حالياً. حدّث الصفحة واختر مطعماً آخر.",
+        product_unavailable: "أصبحت إحدى الوجبات غير متاحة. حدّث المنيو وراجع السلة.",
+        menu_changed: "تغير السعر أو التوفر قبل تأكيد الطلب. حدّث المنيو وراجع السلة.",
+        invalid_quantity: "توجد كمية غير صحيحة في السلة.",
+        empty_cart: "السلة فارغة.",
+        processing_failed: "تعذر معالجة الطلب. لم يتم تأكيده؛ حاول مرة أخرى.",
+        service_temporarily_unavailable: "الخدمة غير متاحة مؤقتاً. حاول بعد قليل."
+      };
+      return messages[code] || "تعذر إرسال الطلب. تحقق من البيانات وحاول مرة أخرى.";
+    }
+
+    function createSubmissionId() {
+      if (!window.crypto?.getRandomValues) {
+        throw new Error("لا يمكن إنشاء طلب آمن في هذا المتصفح.");
+      }
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = [...bytes].map(value => value.toString(16).padStart(2, "0"));
+      return [
+        hex.slice(0, 4).join(""),
+        hex.slice(4, 6).join(""),
+        hex.slice(6, 8).join(""),
+        hex.slice(8, 10).join(""),
+        hex.slice(10, 16).join("")
+      ].join("-");
+    }
+
+    function setOrderSubmissionPending(pending) {
+      orderSubmissionPending = pending;
+      document.getElementById("orderPhone").disabled = pending;
+      document.getElementById("locationButton").disabled = pending;
+      document.getElementById("orderConsent").disabled = pending;
+      document.getElementById("submitOrder").textContent =
+        pending ? "متابعة حالة الطلب" : "إرسال الطلب";
+      renderProducts();
+      updateCart();
+    }
+
+    async function requestLocation() {
+      if (orderSubmissionPending) return;
+      const status = document.getElementById("locationStatus");
+      const button = document.getElementById("locationButton");
+      if (!navigator.geolocation) {
+        status.textContent = "المتصفح لا يدعم تحديد الموقع.";
+        return;
+      }
+      button.disabled = true;
+      status.textContent = "جارٍ طلب إذن الموقع...";
+      navigator.geolocation.getCurrentPosition(
+        position => {
+          checkoutLocation = {
+            lat: position.coords.latitude,
+            lon: position.coords.longitude
+          };
+          status.textContent = "تم تحديد الموقع.";
+          button.disabled = false;
+        },
+        error => {
+          checkoutLocation = null;
+          status.textContent = error.code === 1
+            ? "لم يُسمح بالوصول إلى الموقع. اسمح به من إعدادات المتصفح ثم أعد المحاولة."
+            : "تعذر تحديد الموقع. تأكد من تفعيل خدمات الموقع وحاول مرة أخرى.";
+          button.disabled = false;
+        },
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 }
+      );
+    }
+
+    function wait(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function submitCheckout(event) {
+      event.preventDefault();
+      if (checkoutBusy) return;
+      const form = document.getElementById("checkoutForm");
+      const status = document.getElementById("checkoutStatus");
+      const submitButton = document.getElementById("submitOrder");
+      if (!orderSubmissionPending) {
+        if (!form.reportValidity()) return;
+        if (!checkoutLocation) {
+          status.textContent = orderErrorMessage("location_required");
+          return;
+        }
+        if (!cart.length) {
+          status.textContent = orderErrorMessage("empty_cart");
+          return;
+        }
+      }
+
+      checkoutBusy = true;
+      submitButton.disabled = true;
+      status.textContent = orderSubmissionPending
+        ? "جارٍ التحقق من حالة الطلب..."
+        : "جارٍ التحقق من الأسعار وإرسال الطلب...";
+      try {
+        if (!checkoutSubmissionId) checkoutSubmissionId = createSubmissionId();
+        if (!pendingOrderPayload) {
+          pendingOrderPayload = {
+            submission_id: checkoutSubmissionId,
+            restaurant_id: restaurantId,
+            items: cart.map(item => ({
+              category: item.category,
+              name: item.name,
+              qty: item.qty
+            })),
+            phone: document.getElementById("orderPhone").value,
+            location: checkoutLocation,
+            consent: document.getElementById("orderConsent").checked,
+            website: document.getElementById("website").value
+          };
+        }
+        setOrderSubmissionPending(true);
+        const response = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify(pendingOrderPayload)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          checkoutSubmissionId = null;
+          pendingOrderPayload = null;
+          setOrderSubmissionPending(false);
+          status.textContent = orderErrorMessage(result.error);
+          return;
+        }
+
+        checkoutSubmissionId = result.submission_id;
+        status.textContent =
+          `تم التحقق من الطلب. المجموع المعتمد: ${money(result.quoted_total)} د.ع. جارٍ تسجيله...`;
+        for (let attempt = 0; attempt < 60; attempt++) {
+          await wait(1000);
+          const check = await fetch(
+            `/api/order-submissions/${encodeURIComponent(checkoutSubmissionId)}`,
+            { cache: "no-store" }
+          );
+          if (!check.ok) continue;
+          const submission = await check.json();
+          if (submission.status === "rejected") {
+            checkoutSubmissionId = null;
+            pendingOrderPayload = null;
+            setOrderSubmissionPending(false);
+            status.textContent = orderErrorMessage(submission.error);
+            return;
+          }
+          if (submission.status === "accepted") {
+            showAcceptedOrder(submission, result.quoted_total);
+            return;
+          }
+          status.textContent = "تم استلام الطلب، بانتظار تأكيد نظام المطعم...";
+        }
+        status.textContent =
+          "الطلب ما زال قيد المعالجة. اضغط «متابعة حالة الطلب» لاحقاً؛ لن يُرسل طلب مكرر.";
+      } catch (error) {
+        status.textContent =
+          "تعذر الاتصال بالخادم. حاول متابعة الحالة؛ ستُستخدم بيانات الطلب نفسها لتجنب التكرار.";
+      } finally {
+        checkoutBusy = false;
+        submitButton.disabled = false;
+      }
+    }
+
+    function showAcceptedOrder(submission, quotedTotal) {
+      cart = [];
+      checkoutLocation = null;
+      checkoutSubmissionId = null;
+      pendingOrderPayload = null;
+      setOrderSubmissionPending(false);
+      updateCart();
+      document.getElementById("orderPhone").value = "";
+      document.getElementById("orderConsent").checked = false;
+      document.getElementById("locationStatus").textContent =
+        "الموقع مطلوب لإرسال الطلب.";
+      document.getElementById("checkoutForm").hidden = true;
+      const result = document.getElementById("orderResult");
+      result.hidden = false;
+      result.innerHTML = `
+        <h3>تم تسجيل الطلب #${escapeHtml(submission.order_id)}</h3>
+        <p>المجموع: ${money(quotedTotal)} د.ع</p>
+        <p id="webOrderStatus" class="order-status">الحالة: جديد</p>`;
+      orderTrackingToken = submission.tracking_token;
+      refreshWebOrderStatus();
+    }
+
+    async function refreshWebOrderStatus() {
+      if (!orderTrackingToken) return;
+      try {
+        const response = await fetch(
+          `/api/web-orders/${encodeURIComponent(orderTrackingToken)}`,
+          { cache: "no-store" }
+        );
+        if (response.ok) {
+          const order = await response.json();
+          const labels = {
+            new: "جديد",
+            preparing: "قيد التحضير",
+            ready: "جاهز للتسليم",
+            completed: "مكتمل",
+            cancelled: "ملغي"
+          };
+          const status = document.getElementById("webOrderStatus");
+          if (status) {
+            status.textContent = `الحالة: ${labels[order.status] || order.status}`;
+          }
+          if (["completed", "cancelled"].includes(order.status)) {
+            orderTrackingToken = null;
+            if (orderTrackingTimer) clearTimeout(orderTrackingTimer);
+            return;
+          }
+        }
+      } catch (_) {
+        // Keep the tracking token in memory and retry while this page stays open.
+      }
+      orderTrackingTimer = setTimeout(refreshWebOrderStatus, 15000);
     }
 
     document.getElementById("restaurants").addEventListener("click", event => {
@@ -336,6 +644,8 @@
         changeQty(Number(button.dataset.cartIndex), Number(button.dataset.delta));
       }
     });
+    document.getElementById("locationButton").addEventListener("click", requestLocation);
+    document.getElementById("checkoutForm").addEventListener("submit", submitCheckout);
 
     updateCart();
     fetchJson("/api/restaurants").then(payload => {

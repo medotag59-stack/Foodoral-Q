@@ -3,8 +3,8 @@ name: FoodoralQ catalog source
 description: User-approved source of truth and isolation boundary for the FoodoralQ web catalog.
 ---
 
-The web catalog must read the active root `restaurants.json` and `restaurant_menus.json` files through a separate read-only API. Do not use legacy `data/` files or fabricate catalog fallbacks. Keep `main.py` and the Telegram bot runtime isolated from the web API.
+The public web catalog must read the active restaurant and menu data through the read-only web API. Do not use legacy `data/` files or fabricate catalog fallbacks. Public web requests must not write directly to the bot's order store.
 
-**Why:** The user approved this approach to show the actual bot-managed restaurants and menus without risking bot behavior or allowing the web catalog to write into bot data.
+**Why:** The user approved this approach to show current bot-managed restaurants and menus while keeping the public catalog API read-only.
 
-**How to apply:** For web catalog changes, read those root files directly and expose only public restaurant and product fields. Do not import or edit `main.py` for catalog access.
+**How to apply:** Expose only public restaurant and product fields from the catalog API. Keep order intake and bot-side order processing on the separate queued path described in [FoodoralQ web order handoff](foodoralq-web-order-handoff.md).

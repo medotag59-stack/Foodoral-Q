@@ -1,19 +1,47 @@
 import json
+import math
+import os
 import re
+import secrets
+import unicodedata
+import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from foodoralq_order_queue import (
+    enqueue_order,
+    get_order_submission,
+    initialize_order_queue,
+)
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_DIR / "foodoralq-app"
 RESTAURANTS_PATH = PROJECT_DIR / "restaurants.json"
 MENUS_PATH = PROJECT_DIR / "restaurant_menus.json"
+ORDERS_PATH = PROJECT_DIR / "orders.json"
 RESTAURANT_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+SUBMISSION_ID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+TRACKING_TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
+MAX_ORDER_BODY_BYTES = 16 * 1024
+MAX_ORDER_LINES = 20
+MAX_LINE_QUANTITY = 99
+MAX_ORDER_QUANTITY = 200
 
 
 class CatalogReadError(Exception):
     pass
+
+
+class OrderRequestError(Exception):
+    def __init__(self, code, status=400):
+        super().__init__(code)
+        self.code = code
+        self.status = status
 
 
 def read_catalog_file(path):
@@ -102,6 +130,190 @@ def load_restaurant_menu(restaurant_id):
     return {"restaurant": restaurant, "categories": menu_categories}
 
 
+def normalize_phone(value):
+    if not isinstance(value, str) or len(value) > 32:
+        raise OrderRequestError("invalid_phone")
+
+    digits = []
+    has_plus = False
+    for character in value.strip():
+        if character == "+" and not digits and not has_plus:
+            has_plus = True
+            continue
+        if character in " -().":
+            continue
+        try:
+            digits.append(str(unicodedata.decimal(character)))
+        except (TypeError, ValueError):
+            raise OrderRequestError("invalid_phone") from None
+
+    if not 8 <= len(digits) <= 15:
+        raise OrderRequestError("invalid_phone")
+    return ("+" if has_plus else "") + "".join(digits)
+
+
+def normalize_location(value):
+    if not isinstance(value, dict):
+        raise OrderRequestError("location_required")
+
+    try:
+        raw_latitude = value.get("lat")
+        raw_longitude = value.get("lon")
+        if isinstance(raw_latitude, bool) or isinstance(raw_longitude, bool):
+            raise ValueError
+        latitude = float(raw_latitude)
+        longitude = float(raw_longitude)
+    except (TypeError, ValueError):
+        raise OrderRequestError("invalid_location") from None
+
+    if (
+        not math.isfinite(latitude)
+        or not math.isfinite(longitude)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
+    ):
+        raise OrderRequestError("invalid_location")
+
+    return {"lat": round(latitude, 6), "lon": round(longitude, 6)}
+
+
+def validate_web_order(payload):
+    if not isinstance(payload, dict):
+        raise OrderRequestError("invalid_payload")
+    if payload.get("website"):
+        raise OrderRequestError("invalid_payload")
+    if payload.get("consent") is not True:
+        raise OrderRequestError("consent_required")
+
+    restaurant_id = str(payload.get("restaurant_id", "")).strip()
+    if not RESTAURANT_ID_PATTERN.fullmatch(restaurant_id):
+        raise OrderRequestError("invalid_restaurant", 404)
+
+    restaurant = next(
+        (
+            item
+            for item in load_restaurants()
+            if item["id"] == restaurant_id and item["available"]
+        ),
+        None,
+    )
+    if restaurant is None:
+        raise OrderRequestError("restaurant_unavailable", 409)
+
+    menu = load_restaurant_menu(restaurant_id)
+    if menu is None:
+        raise OrderRequestError("restaurant_unavailable", 409)
+
+    requested_items = payload.get("items")
+    if not isinstance(requested_items, list) or not requested_items:
+        raise OrderRequestError("empty_cart")
+    if len(requested_items) > MAX_ORDER_LINES:
+        raise OrderRequestError("too_many_items")
+
+    catalog = {}
+    for section in menu["categories"]:
+        for product in section["products"]:
+            key = (section["name"], product["name"])
+            if key in catalog:
+                raise CatalogReadError
+            catalog[key] = product
+
+    items = []
+    seen = set()
+    total_quantity = 0
+    total = 0
+    for requested in requested_items:
+        if not isinstance(requested, dict):
+            raise OrderRequestError("invalid_items")
+        category = requested.get("category")
+        name = requested.get("name")
+        quantity = requested.get("qty")
+        if not isinstance(category, str) or not isinstance(name, str):
+            raise OrderRequestError("invalid_items")
+        if isinstance(quantity, bool) or not isinstance(quantity, int):
+            raise OrderRequestError("invalid_quantity")
+        if not 1 <= quantity <= MAX_LINE_QUANTITY:
+            raise OrderRequestError("invalid_quantity")
+
+        key = (category, name)
+        if key in seen:
+            raise OrderRequestError("duplicate_item")
+        seen.add(key)
+
+        product = catalog.get(key)
+        if not product or not product["available"]:
+            raise OrderRequestError("product_unavailable", 409)
+        price = product["price"]
+        if price <= 0:
+            raise CatalogReadError
+
+        total_quantity += quantity
+        if total_quantity > MAX_ORDER_QUANTITY:
+            raise OrderRequestError("invalid_quantity")
+
+        line_total = price * quantity
+        total += line_total
+        items.append(
+            {
+                "category": category,
+                "name": name,
+                "qty": quantity,
+                "unit_price": price,
+                "price": line_total,
+            }
+        )
+
+    return {
+        "restaurant_id": restaurant_id,
+        "restaurant_name": restaurant["name"],
+        "phone": normalize_phone(payload.get("phone")),
+        "location": normalize_location(payload.get("location")),
+        "items": items,
+        "total": total,
+    }
+
+
+def read_orders_for_tracking():
+    if not ORDERS_PATH.exists():
+        return []
+    raw = read_catalog_file(ORDERS_PATH)
+    if not isinstance(raw, list):
+        raise CatalogReadError
+    return raw
+
+
+def public_order_status(tracking_token):
+    for order in read_orders_for_tracking():
+        stored_token = order.get("web_tracking_token")
+        if (
+            order.get("source") == "web"
+            and isinstance(stored_token, str)
+            and secrets.compare_digest(stored_token, tracking_token)
+        ):
+            items = []
+            for item in order.get("items", []):
+                try:
+                    quantity = int(item.get("qty", 0))
+                    unit_price = int(item.get("unit_price", 0))
+                except (TypeError, ValueError):
+                    raise CatalogReadError from None
+                items.append(
+                    {
+                        "name": str(item.get("name", "")),
+                        "qty": quantity,
+                        "price": unit_price * quantity,
+                    }
+                )
+            return {
+                "order_id": str(order.get("id", "")),
+                "restaurant_name": str(order.get("restaurant_name") or ""),
+                "status": str(order.get("status", "new")),
+                "total": sum(item["price"] for item in items),
+                "items": items,
+            }
+    return None
+
+
 class FoodoralQHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
@@ -130,6 +342,42 @@ class FoodoralQHandler(SimpleHTTPRequestHandler):
                     self.send_json(200, menu)
                 return
 
+            match = re.fullmatch(
+                r"/api/order-submissions/([0-9a-fA-F-]{36})", path
+            )
+            if match:
+                submission_id = match.group(1)
+                if not SUBMISSION_ID_PATTERN.fullmatch(submission_id):
+                    self.send_json(400, {"error": "invalid_submission_id"})
+                    return
+                submission = get_order_submission(submission_id)
+                if submission is None:
+                    self.send_json(404, {"error": "submission_not_found"})
+                    return
+                self.send_json(
+                    200,
+                    {
+                        "status": submission["status"],
+                        "order_id": submission["order_id"],
+                        "tracking_token": submission["tracking_token"],
+                        "error": submission["error_code"],
+                    },
+                )
+                return
+
+            match = re.fullmatch(r"/api/web-orders/([A-Za-z0-9_-]{1,64})", path)
+            if match:
+                tracking_token = match.group(1)
+                if not TRACKING_TOKEN_PATTERN.fullmatch(tracking_token):
+                    self.send_json(404, {"error": "order_not_found"})
+                    return
+                order = public_order_status(tracking_token)
+                if order is None:
+                    self.send_json(404, {"error": "order_not_found"})
+                else:
+                    self.send_json(200, order)
+                return
+
             if path.startswith("/api/"):
                 self.send_json(404, {"error": "endpoint_not_found"})
                 return
@@ -137,6 +385,61 @@ class FoodoralQHandler(SimpleHTTPRequestHandler):
             super().do_GET()
         except CatalogReadError:
             self.send_json(503, {"error": "catalog_temporarily_unavailable"})
+        except Exception:
+            self.send_json(503, {"error": "service_temporarily_unavailable"})
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        if path != "/api/orders":
+            self.send_json(404, {"error": "endpoint_not_found"})
+            return
+
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
+        if content_type != "application/json":
+            self.send_json(415, {"error": "json_required"})
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_json(400, {"error": "invalid_request"})
+            return
+        if content_length <= 0 or content_length > MAX_ORDER_BODY_BYTES:
+            self.send_json(413, {"error": "request_too_large"})
+            return
+
+        try:
+            payload = json.loads(self.rfile.read(content_length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("invalid request body")
+            submission_id = str(uuid.UUID(str(payload.get("submission_id", ""))))
+            if not SUBMISSION_ID_PATTERN.fullmatch(submission_id):
+                raise ValueError("invalid submission id")
+            order = validate_web_order(payload)
+            initialize_order_queue()
+            submission, was_duplicate = enqueue_order(submission_id, order)
+        except OrderRequestError as exc:
+            self.send_json(exc.status, {"error": exc.code})
+            return
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+            self.send_json(400, {"error": "invalid_request"})
+            return
+        except CatalogReadError:
+            self.send_json(503, {"error": "catalog_temporarily_unavailable"})
+            return
+        except Exception:
+            self.send_json(503, {"error": "service_temporarily_unavailable"})
+            return
+
+        status = 200 if was_duplicate else 202
+        self.send_json(
+            status,
+            {
+                "submission_id": submission_id,
+                "status": submission["status"],
+                "quoted_total": order["total"],
+                "restaurant_name": order["restaurant_name"],
+            },
+        )
 
     def send_json(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -148,10 +451,19 @@ class FoodoralQHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def log_message(self, format, *args):
+        path = urlsplit(self.path).path
+        if path.startswith("/api/order-submissions/") or path.startswith(
+            "/api/web-orders/"
+        ):
+            return
+        super().log_message(format, *args)
+
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("0.0.0.0", 5000), FoodoralQHandler)
-    print("FoodoralQ preview and read-only catalog API listening on 0.0.0.0:5000")
+    port = int(os.environ.get("FOODORALQ_PORT", "5000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), FoodoralQHandler)
+    print(f"FoodoralQ preview and order API listening on 0.0.0.0:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

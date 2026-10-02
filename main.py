@@ -1,6 +1,9 @@
 import asyncio
 import json
 import os
+import secrets
+import threading
+from http.server import ThreadingHTTPServer
 
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import Command
@@ -12,6 +15,22 @@ from aiogram.types import (
 )
 
 from config import BOT_TOKEN, ADMIN_ID
+from foodoralq_order_queue import (
+    accept_order_submission,
+    claim_next_order,
+    delay_order_notifications,
+    initialize_order_queue,
+    mark_order_notification_sent,
+    pending_order_notifications,
+    reject_order_submission,
+    retry_order_submission,
+)
+from foodoralq_server import (
+    CatalogReadError,
+    FoodoralQHandler,
+    OrderRequestError,
+    validate_web_order,
+)
 
 
 # =========================================================
@@ -833,7 +852,9 @@ def format_order(order):
     normalize_order_items(order)
 
     order_id = order.get("id", "?")
-    user_id = order.get("user_id", "?")
+    user_id = order.get("user_id") or (
+        "طلب ويب" if order.get("source") == "web" else "?"
+    )
     phone = order.get("phone", "غير متوفر")
     total = calculate_order_total(order)
     status = order.get("status", "new")
@@ -3959,6 +3980,241 @@ async def phone(message: types.Message):
     )
 
 
+def manager_web_order_keyboard(order_id):
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="✅ موافقة الطلب",
+                    callback_data=f"mstatus:{order_id}:preparing",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="✏️ تعديل الطلب",
+                    callback_data=f"edit_order:{order_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🚚 جاهز",
+                    callback_data=f"mstatus:{order_id}:ready",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="✅ تم التسليم",
+                    callback_data=f"mstatus:{order_id}:completed",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ رفض",
+                    callback_data=f"mstatus:{order_id}:cancelled",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📦 عرض الطلب",
+                    callback_data=f"morder:{order_id}",
+                )
+            ],
+        ]
+    )
+
+
+def load_orders_strict_for_web():
+    if not os.path.exists(ORDERS_FILE):
+        return []
+    try:
+        with open(ORDERS_FILE, "r", encoding="utf-8") as file:
+            orders = json.load(file)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("could not safely read orders file") from exc
+    if not isinstance(orders, list):
+        raise RuntimeError("orders file must contain a list")
+    return orders
+
+
+def find_web_order(submission_id):
+    for order in load_orders_strict_for_web():
+        if order.get("web_submission_id") == submission_id:
+            return order
+    return None
+
+
+def verify_queued_order_quote(queued_payload):
+    payload = {
+        "restaurant_id": queued_payload.get("restaurant_id"),
+        "phone": queued_payload.get("phone"),
+        "location": queued_payload.get("location"),
+        "items": [
+            {
+                "category": item.get("category"),
+                "name": item.get("name"),
+                "qty": item.get("qty"),
+            }
+            for item in queued_payload.get("items", [])
+        ],
+        "consent": True,
+    }
+    current = validate_web_order(payload)
+    expected_items = [
+        (
+            item.get("category"),
+            item.get("name"),
+            item.get("qty"),
+            item.get("unit_price"),
+        )
+        for item in queued_payload.get("items", [])
+    ]
+    current_items = [
+        (
+            item["category"],
+            item["name"],
+            item["qty"],
+            item["unit_price"],
+        )
+        for item in current["items"]
+    ]
+    if (
+        current_items != expected_items
+        or current["total"] != queued_payload.get("total")
+    ):
+        raise OrderRequestError("menu_changed", 409)
+    return current
+
+
+def create_web_order(submission_id, queued_payload):
+    existing = find_web_order(submission_id)
+    if existing:
+        token = existing.get("web_tracking_token")
+        if not token:
+            raise RuntimeError("existing web order has no tracking token")
+        return existing
+
+    order_data = verify_queued_order_quote(queued_payload)
+    orders = load_orders_strict_for_web()
+    existing = next(
+        (
+            order
+            for order in orders
+            if order.get("web_submission_id") == submission_id
+        ),
+        None,
+    )
+    if existing:
+        return existing
+
+    order_id = next_order_id(orders)
+    tracking_token = secrets.token_urlsafe(32)
+    order = {
+        "id": order_id,
+        "user_id": None,
+        "source": "web",
+        "web_submission_id": submission_id,
+        "web_tracking_token": tracking_token,
+        "restaurant_id": order_data["restaurant_id"],
+        "restaurant_name": order_data["restaurant_name"],
+        "phone": order_data["phone"],
+        "location": order_data["location"],
+        "items": order_data["items"],
+        "total": order_data["total"],
+        "status": "new",
+    }
+    orders.append(order)
+    save_orders(orders)
+    return order
+
+
+async def process_web_order_notifications():
+    for submission in pending_order_notifications():
+        try:
+            order = find_web_order(submission["submission_id"])
+            if not order:
+                delay_order_notifications(submission["submission_id"])
+                continue
+
+            if not submission["admin_notified"]:
+                await bot.send_message(
+                    ADMIN_ID,
+                    format_order(order),
+                    parse_mode="HTML",
+                    reply_markup=order_actions(order["id"]),
+                )
+                mark_order_notification_sent(
+                    submission["submission_id"], "admin"
+                )
+
+            if not submission["manager_notified"]:
+                restaurant = restaurant_by_id(order.get("restaurant_id"))
+                manager_id = restaurant.get("manager_id") if restaurant else None
+                if (
+                    not manager_id
+                    or str(manager_id) == str(ADMIN_ID)
+                    or not str(manager_id).isdigit()
+                ):
+                    mark_order_notification_sent(
+                        submission["submission_id"], "manager"
+                    )
+                    continue
+
+                await bot.send_message(
+                    int(manager_id),
+                    format_order(order),
+                    parse_mode="HTML",
+                    reply_markup=manager_web_order_keyboard(order["id"]),
+                )
+                mark_order_notification_sent(
+                    submission["submission_id"], "manager"
+                )
+        except Exception as exc:
+            delay_order_notifications(submission["submission_id"])
+            print(
+                "⚠️ تعذر إرسال إشعار طلب ويب "
+                f"#{submission.get('order_id')}: {type(exc).__name__}"
+            )
+
+
+async def process_web_order_queue():
+    initialize_order_queue()
+    while True:
+        try:
+            submission = claim_next_order()
+        except Exception as exc:
+            print(f"⚠️ تعذر قراءة قائمة طلبات الويب: {type(exc).__name__}")
+            await asyncio.sleep(2)
+            continue
+
+        if submission:
+            submission_id = submission["submission_id"]
+            try:
+                order = create_web_order(
+                    submission_id, submission["payload"]
+                )
+                accept_order_submission(
+                    submission_id,
+                    order["id"],
+                    order["web_tracking_token"],
+                )
+            except OrderRequestError as exc:
+                reject_order_submission(submission_id, exc.code)
+            except CatalogReadError:
+                retry_order_submission(submission_id)
+            except Exception as exc:
+                retry_order_submission(submission_id)
+                print(
+                    "⚠️ تعذر معالجة طلب ويب "
+                    f"{submission_id}: {type(exc).__name__}"
+                )
+
+        try:
+            await process_web_order_notifications()
+        except Exception as exc:
+            print(f"⚠️ تعذر متابعة إشعارات طلبات الويب: {type(exc).__name__}")
+        await asyncio.sleep(1)
+
+
 # =========================================================
 # استقبال الموقع
 # =========================================================
@@ -4280,7 +4536,23 @@ async def main():
 
     print("🚀 FoodoralQ Admin V2 + Product Manager + Order Editor is running...")
 
-    await dp.start_polling(bot)
+    port = int(os.environ.get("PORT", os.environ.get("FOODORALQ_PORT", "5000")))
+    web_server = ThreadingHTTPServer(("0.0.0.0", port), FoodoralQHandler)
+    web_thread = threading.Thread(target=web_server.serve_forever, daemon=True)
+    web_thread.start()
+    print(f"🌐 FoodoralQ web checkout listening on 0.0.0.0:{port}")
+
+    order_worker = asyncio.create_task(process_web_order_queue())
+    try:
+        await dp.start_polling(bot)
+    finally:
+        order_worker.cancel()
+        try:
+            await order_worker
+        except asyncio.CancelledError:
+            pass
+        web_server.shutdown()
+        web_server.server_close()
 
 
 if __name__ == "__main__":

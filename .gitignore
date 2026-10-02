@@ -47,3 +47,4 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+.foodoralq_web_order_queue.sqlite3*
