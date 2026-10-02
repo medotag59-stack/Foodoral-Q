@@ -1,4 +1,4 @@
-modules = ["python-3.11", "nodejs-24"]
+modules = ["python-3.11", "nodejs-24", "postgresql-16"]
 
 [deployment]
 deploymentTarget = "cloudrun"
@@ -10,6 +10,7 @@ args = ["sh", "-c", "/nix/store/s4ckxp77ljlikarkka88ba7qr5mlka97-python3-wrapper
 file = "main.py"
 
 [nix]
+channel = "stable-25_05"
 
 [[ports]]
 localPort = 5000
