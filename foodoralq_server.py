@@ -9,18 +9,19 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from foodoralq_db import bot_polling_lock_held
 from foodoralq_order_queue import (
     enqueue_order,
     get_order_submission,
     initialize_order_queue,
 )
+from foodoralq_order_store import load_orders
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_DIR / "foodoralq-app"
 RESTAURANTS_PATH = PROJECT_DIR / "restaurants.json"
 MENUS_PATH = PROJECT_DIR / "restaurant_menus.json"
-ORDERS_PATH = PROJECT_DIR / "orders.json"
 RESTAURANT_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 SUBMISSION_ID_PATTERN = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -274,12 +275,10 @@ def validate_web_order(payload):
 
 
 def read_orders_for_tracking():
-    if not ORDERS_PATH.exists():
-        return []
-    raw = read_catalog_file(ORDERS_PATH)
-    if not isinstance(raw, list):
-        raise CatalogReadError
-    return raw
+    try:
+        return load_orders()
+    except Exception as exc:
+        raise CatalogReadError from exc
 
 
 def public_order_status(tracking_token):
@@ -392,6 +391,16 @@ class FoodoralQHandler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path != "/api/orders":
             self.send_json(404, {"error": "endpoint_not_found"})
+            return
+        if os.environ.get("FOODORALQ_WEB_ORDERS_ENABLED", "").strip() != "1":
+            self.send_json(503, {"error": "order_intake_disabled"})
+            return
+        try:
+            if not bot_polling_lock_held():
+                self.send_json(503, {"error": "bot_worker_unavailable"})
+                return
+        except Exception:
+            self.send_json(503, {"error": "service_temporarily_unavailable"})
             return
 
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()

@@ -1,2 +1,2 @@
 - [FoodoralQ catalog source](foodoralq-catalog-source.md) — the website reads active restaurant menus through a separate read-only API; keep the Telegram bot isolated.
-- [FoodoralQ web order handoff](foodoralq-web-order-handoff.md) — queued web submissions are revalidated by the bot before they enter its existing order flow.
+- [FoodoralQ web order handoff](foodoralq-web-order-handoff.md) — PostgreSQL keeps the bot flow; real orders stay unmigrated until approval and old-poller shutdown.

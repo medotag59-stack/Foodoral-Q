@@ -11,6 +11,7 @@ file = "main.py"
 
 [nix]
 channel = "stable-25_05"
+packages = ["postgresql"]
 
 [[ports]]
 localPort = 5000

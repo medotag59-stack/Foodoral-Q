@@ -15,6 +15,10 @@ from aiogram.types import (
 )
 
 from config import BOT_TOKEN, ADMIN_ID
+from foodoralq_db import (
+    acquire_bot_polling_lock,
+    release_bot_polling_lock,
+)
 from foodoralq_order_queue import (
     accept_order_submission,
     claim_next_order,
@@ -24,6 +28,11 @@ from foodoralq_order_queue import (
     pending_order_notifications,
     reject_order_submission,
     retry_order_submission,
+)
+from foodoralq_order_store import (
+    initialize_order_store,
+    load_orders,
+    save_orders,
 )
 from foodoralq_server import (
     CatalogReadError,
@@ -40,7 +49,6 @@ from foodoralq_server import (
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-ORDERS_FILE = "orders.json"
 PRODUCTS_FILE = "products.json"
 CATEGORIES_FILE = "categories.json"
 RESTAURANTS_FILE = "restaurants.json"
@@ -573,37 +581,6 @@ def categories_keyboard():
         keyboard=kb,
         resize_keyboard=True
     )
-
-
-# =========================================================
-# ملفات الطلبات
-# =========================================================
-
-def load_orders():
-    if not os.path.exists(ORDERS_FILE):
-        return []
-
-    try:
-        with open(ORDERS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        if isinstance(data, list):
-            return data
-
-        return []
-
-    except Exception:
-        return []
-
-
-def save_orders(orders):
-    with open(ORDERS_FILE, "w", encoding="utf-8") as f:
-        json.dump(
-            orders,
-            f,
-            ensure_ascii=False,
-            indent=4
-        )
 
 
 def next_order_id(orders):
@@ -4024,16 +4001,10 @@ def manager_web_order_keyboard(order_id):
 
 
 def load_orders_strict_for_web():
-    if not os.path.exists(ORDERS_FILE):
-        return []
     try:
-        with open(ORDERS_FILE, "r", encoding="utf-8") as file:
-            orders = json.load(file)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError("could not safely read orders file") from exc
-    if not isinstance(orders, list):
-        raise RuntimeError("orders file must contain a list")
-    return orders
+        return load_orders()
+    except Exception as exc:
+        raise RuntimeError("could not safely read stored orders") from exc
 
 
 def find_web_order(submission_id):
@@ -4536,23 +4507,55 @@ async def main():
 
     print("🚀 FoodoralQ Admin V2 + Product Manager + Order Editor is running...")
 
-    port = int(os.environ.get("PORT", os.environ.get("FOODORALQ_PORT", "5000")))
-    web_server = ThreadingHTTPServer(("0.0.0.0", port), FoodoralQHandler)
-    web_thread = threading.Thread(target=web_server.serve_forever, daemon=True)
-    web_thread.start()
-    print(f"🌐 FoodoralQ web checkout listening on 0.0.0.0:{port}")
-
-    order_worker = asyncio.create_task(process_web_order_queue())
+    polling_lock = None
+    order_worker = None
+    web_server = None
+    web_thread = None
     try:
-        await dp.start_polling(bot)
+        polling_enabled = os.environ.get(
+            "FOODORALQ_ENABLE_TELEGRAM_POLLING", ""
+        ).strip() == "1"
+
+        if polling_enabled:
+            initialize_order_queue()
+            initialize_order_store()
+            polling_lock = acquire_bot_polling_lock()
+            if polling_lock is None:
+                print(
+                    "⚠️ يوجد عامل FoodoralQ آخر يملك قفل polling؛ "
+                    "لن يبدأ هذا التشغيل Telegram polling."
+                )
+        else:
+            print(
+                "ℹ️ Telegram polling متوقف افتراضياً. "
+                "لا تفعّله قبل إيقاف النسخة القديمة والتحقق من ذلك."
+            )
+
+        port = int(os.environ.get("PORT", os.environ.get("FOODORALQ_PORT", "5000")))
+        web_server = ThreadingHTTPServer(("0.0.0.0", port), FoodoralQHandler)
+        web_thread = threading.Thread(target=web_server.serve_forever, daemon=True)
+        web_thread.start()
+        print(f"🌐 FoodoralQ web checkout listening on 0.0.0.0:{port}")
+
+        if polling_lock is not None:
+            order_worker = asyncio.create_task(process_web_order_queue())
+
+        if polling_lock is not None:
+            await dp.start_polling(bot)
+        else:
+            await asyncio.Event().wait()
     finally:
-        order_worker.cancel()
-        try:
-            await order_worker
-        except asyncio.CancelledError:
-            pass
-        web_server.shutdown()
-        web_server.server_close()
+        if order_worker is not None:
+            order_worker.cancel()
+            try:
+                await order_worker
+            except asyncio.CancelledError:
+                pass
+        if web_server is not None:
+            if web_thread is not None and web_thread.is_alive():
+                web_server.shutdown()
+            web_server.server_close()
+        release_bot_polling_lock(polling_lock)
 
 
 if __name__ == "__main__":
