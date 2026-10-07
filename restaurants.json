@@ -12,5 +12,12 @@
         "available": true,
         "manager_id": "2134149149",
         "manager_name": null
+    },
+    {
+        "id": "5",
+        "name": "مطعم الملكي",
+        "available": true,
+        "manager_id": null,
+        "manager_name": null
     }
 ]

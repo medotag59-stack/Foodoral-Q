@@ -22,6 +22,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 WEB_DIR = PROJECT_DIR / "foodoralq-app"
 RESTAURANTS_PATH = PROJECT_DIR / "restaurants.json"
 MENUS_PATH = PROJECT_DIR / "restaurant_menus.json"
+PRODUCTS_PATH = PROJECT_DIR / "products.json"
 RESTAURANT_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 SUBMISSION_ID_PATTERN = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -88,14 +89,26 @@ def load_restaurant_menu(restaurant_id):
     if restaurant is None:
         return None
 
-    raw = read_catalog_file(MENUS_PATH)
-    if not isinstance(raw, dict):
-        raise CatalogReadError
+    # Ø§ÙÙÙÙÙ Ø§ÙÙØ³ØªÙÙ ÙÙÙ ÙØ·Ø¹Ù ÙÙ Ø§ÙÙØµØ¯Ø± Ø§ÙØ£Ø³Ø§Ø³Ù.
+    # Ø¥Ø°Ø§ ÙØ§Ù restaurant_menus.json ØºÙØ± ÙÙØ¬ÙØ¯ Ø£Ù ÙØ§ ÙØ­ØªÙÙ Ø§ÙÙØ·Ø¹ÙØ
+    # ÙØ³ØªØ®Ø¯Ù products.json Ø§ÙØ­Ø§ÙÙ ÙØ®Ø·Ø© Ø§Ø­ØªÙØ§Ø·ÙØ© Ø­ØªÙ ÙØ§ ØªØªØ¹Ø·Ù ÙØ§Ø¬ÙØ© Ø§ÙØ·ÙØ¨.
+    raw = None
+    if MENUS_PATH.exists():
+        try:
+            raw = read_catalog_file(MENUS_PATH)
+        except CatalogReadError:
+            raw = None
 
-    record = raw.get(restaurant_id)
+    record = raw.get(restaurant_id) if isinstance(raw, dict) else None
     categories = record.get("categories") if isinstance(record, dict) else None
+
     if not isinstance(categories, dict):
-        raise CatalogReadError
+        if not PRODUCTS_PATH.exists():
+            raise CatalogReadError
+        legacy = read_catalog_file(PRODUCTS_PATH)
+        if not isinstance(legacy, dict):
+            raise CatalogReadError
+        categories = legacy
 
     menu_categories = []
     for category_name, items in categories.items():
