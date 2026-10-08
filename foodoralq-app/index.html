@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d2b24">
+<link rel="icon" href="data:,">
 <title>FoodoralQ | فودورال كيو</title>
 <style>
 *{box-sizing:border-box}
@@ -40,10 +41,14 @@ label{display:block;font-weight:700;font-size:13px;margin:11px 0 6px}input,texta
 .bottom{position:fixed;bottom:0;left:0;right:0;height:76px;background:rgba(255,255,255,.97);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);z-index:30;padding-bottom:env(safe-area-inset-bottom)}.bottom button{border:0;background:none;color:#7b8982;font-size:11px}.bottom button.active{color:var(--green2);font-weight:900}.bottom i{display:block;font-style:normal;font-size:21px;margin-bottom:3px}
 .cart-float{position:fixed;bottom:86px;left:14px;right:14px;z-index:25;background:var(--green);color:#fff;border:0;border-radius:17px;padding:13px 16px;display:none;justify-content:space-between;box-shadow:0 10px 28px rgba(13,43,36,.25)}
 .toast{position:fixed;top:20px;left:16px;right:16px;z-index:100;background:#18251f;color:#fff;padding:13px;border-radius:14px;display:none;text-align:center}.toast.show{display:block}
+body.restaurant-selection .app{padding-bottom:20px}
+body.restaurant-selection .top .iconbtn,body.restaurant-selection .location,body.restaurant-selection .bottom,body.restaurant-selection #cartFloat{display:none!important}
+html[dir="ltr"] .restaurant-card,html[dir="ltr"] .setting{text-align:left}
+html[dir="ltr"] .cart-float{left:auto;right:14px}
 @media(min-width:700px){.grid{grid-template-columns:repeat(3,1fr)}main{padding-bottom:35px}.bottom{left:50%;right:auto;transform:translateX(-50%);width:520px;border-radius:20px 20px 0 0}.cart-float{left:50%;right:auto;transform:translateX(-50%);width:520px}}
 </style>
 </head>
-<body>
+<body class="restaurant-selection">
 <div class="app">
 <header>
 <div class="top">
@@ -52,20 +57,21 @@ label{display:block;font-weight:700;font-size:13px;margin:11px 0 6px}input,texta
 <button class="iconbtn" onclick="openView('orders')">📦</button>
 </div>
 <div class="location" id="locationText">📍 موقعك غير محدد — اضغط لتحديد الموقع</div>
-<input class="search" id="globalSearch" placeholder="ابحث عن مطعم أو وجبة..." oninput="globalSearch()">
+<input class="search" id="globalSearch" placeholder="ابحث عن مطعم..." oninput="globalSearch()">
 </header>
 <main>
-<section id="home" class="view active">
+<section id="home" class="view">
 <div class="hero"><h1>أهلاً بك في FoodoralQ 👋</h1><p>اختار مطعمك، تصفح المنيو، وأرسل طلبك بسهولة.</p><div class="actions"><button class="primary" onclick="openView('restaurants')">🍽️ اختار مطعم</button><button class="outline" onclick="requestLocation()">📍 موقعي</button></div></div>
 <div class="quick"><button onclick="openView('restaurants')"><span class="ico">🏪</span><small>المطاعم</small></button><button onclick="openView('orders')"><span class="ico">📦</span><small>طلباتي</small></button><button onclick="openView('account')"><span class="ico">❤️</span><small>المفضلة</small></button></div>
 <div class="section-head"><h2>المطاعم المتاحة</h2><button class="link" onclick="openView('restaurants')">عرض الكل</button></div>
 <div id="homeRestaurants" class="grid"></div>
 </section>
-<section id="restaurants" class="view"><div class="section-head"><h2>المطاعم</h2><button class="link" onclick="openView('home')">الرئيسية</button></div><div id="restaurantList" class="grid"></div></section>
+<section id="restaurants" class="view active"><div class="section-head"><h2>اختر المطعم</h2><span class="muted">اختر مطعماً لعرض المنيو</span></div><div id="restaurantList" class="grid" aria-live="polite"></div></section>
 <section id="restaurant" class="view"><button class="back" onclick="openView('restaurants')">← رجوع للمطاعم</button><div id="restaurantDetail" style="margin-top:12px"></div><div class="section-head"><h2>أقسام المنيو</h2></div><div id="categoryList" class="categories"></div><div class="section-head"><h2>الوجبات</h2><span class="muted" id="menuCount"></span></div><div id="productList" class="grid"></div></section>
 <section id="meal" class="view"><button class="back" onclick="backFromMeal()">← رجوع</button><div id="mealDetail" style="margin-top:12px"></div></section>
 <section id="cart" class="view"><div class="section-head"><h2>🛒 السلة</h2><button class="link" onclick="continueShopping()">إضافة المزيد</button></div><div id="cartContent"></div></section>
-<section id="checkout" class="view"><button class="back" onclick="openView('cart')">← السلة</button><div class="section-head"><h2>تأكيد الطلب</h2></div><form id="checkoutForm" class="form" onsubmit="submitOrder(event)"><label>الاسم</label><input id="customerName" type="text" required placeholder="اكتب اسمك"><label>رقم الهاتف</label><input id="customerPhone" type="tel" required placeholder="07xxxxxxxxx"><label>طريقة الاستلام</label><select id="deliveryMethod"><option value="delivery">توصيل</option><option value="pickup">استلام من المطعم</option></select><label>الموقع</label><button type="button" class="outline" onclick="requestLocation()" style="width:100%">📍 تحديد موقعي</button><div id="checkoutLocationStatus" class="muted" style="margin-top:8px">لم يتم تحديد الموقع</div><label>ملاحظات</label><textarea id="orderNotes" placeholder="أي ملاحظات إضافية..."></textarea><label>طريقة الدفع</label><select id="paymentMethod"><option value="cash">الدفع عند الاستلام</option></select><label style="display:flex;gap:8px;align-items:center"><input id="consent" type="checkbox" required style="width:auto"><span>أوافق على إرسال بيانات الطلب للمطعم</span></label><input id="website" type="text" autocomplete="off" tabindex="-1" style="display:none"><div id="checkoutStatus" class="muted" style="margin-top:12px"></div><button class="primary" type="submit" style="width:100%;margin-top:12px">تأكيد وإرسال الطلب</button></form></section>
+<section id="checkout" class="view"><button class="back" onclick="openView('cart')">← السلة</button><div class="section-head"><h2>تأكيد الطلب</h2></div><form id="checkoutForm" class="form" onsubmit="submitOrder(event)"><label>الاسم</label><input id="customerName" type="text" maxlength="120" required placeholder="اكتب اسمك"><label>رقم الهاتف</label><input id="customerPhone" type="tel" required placeholder="07xxxxxxxxx"><label>طريقة الاستلام</label><select id="deliveryMethod"><option value="delivery">توصيل</option><option value="pickup">استلام من المطعم</option></select><label>الموقع</label><button type="button" class="outline" onclick="requestLocation()" style="width:100%">📍 تحديد موقعي</button><div id="checkoutLocationStatus" class="muted" style="margin-top:8px">لم يتم تحديد الموقع</div><label>العنوان</label><input id="customerAddress" type="text" maxlength="500" placeholder="اكتب عنوان التوصيل"><label>ملاحظات</label><textarea id="orderNotes" maxlength="1000" placeholder="أي ملاحظات إضافية..."></textarea><label>طريقة الدفع</label><select id="paymentMethod"><option value="cash">الدفع نقداً عند الاستلام</option></select><label style="display:flex;gap:8px;align-items:center"><input id="consent" type="checkbox" required style="width:auto"><span>أوافق على إرسال بيانات الطلب للمطعم</span></label><input id="website" type="text" autocomplete="off" tabindex="-1" style="display:none"><div id="checkoutStatus" class="muted" style="margin-top:12px"></div><button class="primary" type="submit" style="width:100%;margin-top:12px">تأكيد وإرسال الطلب</button></form></section>
+<section id="confirmation" class="view"><div class="section-head"><h2>تم إرسال الطلب</h2></div><div id="confirmationContent"></div></section>
 <section id="orders" class="view"><div class="section-head"><h2>📦 طلباتي</h2><button class="link" onclick="openView('restaurants')">طلب جديد</button></div><div id="ordersContent"></div></section>
 <section id="favorites" class="view"><div class="section-head"><h2>❤️ المفضلة</h2></div><div id="favoritesContent"></div></section>
 <section id="tracking" class="view"><button class="back" onclick="openView('orders')">← طلباتي</button><div class="section-head"><h2>📍 تتبع الطلب</h2></div><div id="trackingContent"></div></section>
@@ -77,25 +83,129 @@ label{display:block;font-weight:700;font-size:13px;margin:11px 0 6px}input,texta
 </div>
 <script>
 const $ = id => document.getElementById(id);
+let language="ar";
+try{language=localStorage.getItem("foodoralq_language")==="en"?"en":"ar"}catch(e){}
+const uiEnglish={
+"أهلاً بك في FoodoralQ 👋":"Welcome to FoodoralQ 👋",
+"اختار مطعمك، تصفح المنيو، وأرسل طلبك بسهولة.":"Choose a restaurant, browse the menu, and place your order.",
+"🍽️ اختار مطعم":"🍽️ Choose a restaurant",
+"📍 موقعي":"📍 My location",
+"الرئيسية":"Home","المطاعم":"Restaurants","طلباتي":"My orders","حسابي":"Account",
+"المطاعم المتاحة":"Available restaurants","عرض الكل":"View all",
+"اختر المطعم":"Choose a restaurant","اختر مطعماً لعرض المنيو":"Choose a restaurant to view its menu",
+"جارٍ تحميل المطاعم...":"Loading restaurants...","لا توجد مطاعم متاحة حالياً.":"No restaurants are available right now.",
+"لا توجد نتائج مطابقة.":"No matching results.","تعذر تحميل المطاعم حالياً.":"Restaurants could not be loaded.",
+"مفتوح الآن":"Open now","مغلق حالياً":"Closed","متاح":"Available","غير متاح":"Unavailable",
+"عرض المطعم":"View restaurant","المفضلة":"Favorites","أقسام المنيو":"Menu sections","الوجبات":"Meals",
+"جارٍ تحميل المنيو...":"Loading menu...","تعذر تحميل المنيو.":"The menu could not be loaded.",
+"الكل":"All","لا توجد وجبات في هذا القسم.":"No meals in this section.",
+"عرض وإضافة":"View and add","غير متوفر":"Unavailable",
+"وجبة من منيو المطعم. السعر المعروض هو السعر الحالي المعتمد من النظام.":"A menu item from this restaurant. The displayed price is the current price provided by the system.",
+"🛒 إضافة للسلة":"🛒 Add to cart","تمت إضافة الوجبة للسلة":"Added to cart",
+"السلة مرتبطة بمطعم آخر":"Your cart belongs to another restaurant",
+"تمت إزالة العنصر من المفضلة":"Removed from favorites","تمت الإضافة إلى المفضلة":"Added to favorites",
+"لا توجد عناصر في المفضلة حالياً.":"You have no favorites yet.","لم يتم العثور على العناصر المفضلة.":"No saved favorites were found.",
+"تصفح المطاعم":"Browse restaurants","الوجبات":"Meals",
+"🛒 السلة":"🛒 Cart","إضافة المزيد":"Add more","السلة فارغة حالياً.":"Your cart is empty.",
+"اختيار مطعم":"Choose a restaurant","المجموع الفرعي":"Subtotal","التوصيل":"Delivery",
+"يحدد حسب المطعم":"Set by the restaurant","الإجمالي الحالي":"Current total","متابعة للتأكيد":"Continue to checkout",
+"← السلة":"← Cart","تأكيد الطلب":"Checkout","الاسم":"Name","رقم الهاتف":"Phone number",
+"طريقة الاستلام":"Fulfillment","توصيل":"Delivery","استلام من المطعم":"Restaurant pickup",
+"الموقع":"Location","📍 تحديد موقعي":"📍 Use my location","لم يتم تحديد الموقع":"Location not selected",
+"تم تحديد الموقع بنجاح":"Location selected","الموقع غير مطلوب للاستلام من المطعم":"Location is not required for pickup",
+"العنوان":"Address","ملاحظات":"Notes","أي ملاحظات إضافية...":"Any additional notes...",
+"طريقة الدفع":"Payment method","الدفع نقداً عند الاستلام":"Cash on delivery",
+"أوافق على إرسال بيانات الطلب للمطعم":"I agree to send my order details to the restaurant",
+"تأكيد وإرسال الطلب":"Confirm and place order","جارٍ إرسال الطلب...":"Submitting order...",
+"جارٍ الإرسال...":"Submitting...","تم إرسال الطلب بنجاح.":"Order submitted successfully.",
+"تعذر إرسال الطلب":"Could not submit the order","تم إرسال طلبك بنجاح":"Your order was submitted",
+"تم إرسال الطلب":"Order submitted","تم استلام طلبك":"Your order was received",
+"سيتم تحديث الحالة من خلال نظام المطعم الحالي.":"The restaurant's existing system will update the status.",
+"عرض الطلبات":"View orders","طلب جديد":"New order","لا توجد تفاصيل لطلب حديث.":"No recent order details.",
+"طلباتي":"My orders","ابدأ طلبك الآن":"Start an order","طلب #":"Order #",
+"الإجمالي":"Total","📍 تتبع الطلب":"📍 Track order","🔄 إعادة الطلب":"🔄 Reorder",
+"لا توجد طلبات حتى الآن.":"No orders yet.","تعذر العثور على الطلب":"Order not found",
+"لا توجد وجبات في هذا الطلب":"This order contains no items","تعذر تحميل حالة الطلب.":"Could not load order status.",
+"جارٍ تحميل حالة الطلب...":"Loading order status...","لا يوجد طلب قيد التتبع.":"No order is being tracked.",
+"📍 تتبع الطلب":"📍 Track order","الحالة":"Status","جديد":"New","قيد التحضير":"Preparing",
+"جاهز للتسليم":"Ready","مكتمل":"Completed","ملغي":"Cancelled",
+"المطاعم":"Restaurants","❤️ المفضلة":"❤️ Favorites","👤 حسابي":"👤 Account",
+"زبون FoodoralQ":"FoodoralQ customer","لم تتم إضافة رقم بعد":"No phone number added",
+"تعديل البيانات":"Edit details","📦 طلباتي":"📦 My orders","📍 الموقع":"📍 Location",
+"🌐 اللغة":"🌐 Language","العربية":"English","❓ المساعدة":"❓ Help",
+"تعديل البيانات":"Edit details","تم حفظ بياناتك":"Your details were saved",
+"اللغة العربية مفعلة حالياً":"Arabic is enabled","للمساعدة اختر المطعم ثم الوجبة وأكمل الطلب":"For help, choose a restaurant and meal, then complete your order",
+"الموقع غير محدد — اضغط لتحديد الموقع":"Location not set — tap to select",
+"ابحث عن مطعم...":"Search restaurants...","ابحث عن مطعم أو وجبة...":"Search restaurants or meals...",
+"جارٍ تحميل المفضلة...":"Loading favorites...","إزالة من المفضلة":"Remove favorite","عرض في المنيو":"View in menu",
+"لم تعد هذه الوجبة متاحة في المنيو الحالي.":"This item is no longer available in the current menu.",
+"اكتب اسمك":"Enter your name","اكتب رقم هاتفك":"Enter your phone number","اكتب عنوان التوصيل":"Enter your delivery address",
+"جارٍ تحديد موقعك...":"Getting your location...","المتصفح لا يدعم تحديد الموقع":"Location is not supported by this browser",
+"تعذر تحديد موقعك":"Could not get your location","تم تحديد موقعك بنجاح":"Location selected",
+"حدد موقعك لإكمال الطلب":"Select your location to continue","حدد موقعك للتوصيل":"Select a delivery location",
+"اكتب اسمك":"Enter your name","اكتب رقم الهاتف":"Enter your phone number",
+"يجب الموافقة على إرسال بيانات الطلب":"You must agree to send the order details",
+"السلة فارغة":"Your cart is empty","تم رفض الطلب":"The order was rejected",
+"تم قبول الطلب السابق بالفعل. راجع الطلبات قبل إرسال طلب جديد.":"The previous order was accepted. Check your orders before placing another.",
+"يوجد طلب سابق قيد المعالجة؛ انتظر نتيجته قبل تعديل الطلب.":"A previous order is processing. Wait for its result before changing the order.",
+"تأخر تأكيد الطلب. يمكنك إعادة المحاولة دون إنشاء طلب مكرر.":"Order confirmation is delayed. You can retry without creating a duplicate order.",
+"تعذر التحقق من محاولة الطلب السابقة. أعد المحاولة دون تغيير الطلب حتى لا يتكرر.":"Could not verify the previous submission. Retry without changing the order to avoid a duplicate.",
+"تم قبول الطلب السابق بالفعل. راجع الطلبات قبل إرسال طلب جديد.":"The previous order was accepted. Check your orders before placing another.",
+"مفتوح ويستقبل الطلبات":"Open and accepting orders","رجوع للمطاعم":"Back to restaurants","← رجوع":"← Back"
+};
+const uiArabic=Object.fromEntries(Object.entries(uiEnglish).map(([arabic,english])=>[english,arabic]));
+function translateTextNodes(){
+const dictionary=language==="en"?uiEnglish:uiArabic;
+const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+let node;
+while((node=walker.nextNode())){
+const original=node.nodeValue,trimmed=original.trim(),translated=dictionary[trimmed];
+if(node.parentElement.closest("script,style,.restaurant-card h3,.food-card h3,.food-card .muted,.restaurant-info h1,.cart-main strong,.cart-main small,.order-head .muted")||(node.parentElement.closest(".category")&&trimmed!=="الكل"))continue;
+if(translated)node.nodeValue=original.replace(trimmed,translated)
+}
+}
+function applyLanguage(){
+document.documentElement.lang=language;
+document.documentElement.dir=language==="ar"?"rtl":"ltr";
+if($("globalSearch"))$("globalSearch").placeholder=language==="ar"?(restaurantId?"ابحث عن مطعم أو وجبة...":"ابحث عن مطعم..."):(restaurantId?"Search restaurants or meals...":"Search restaurants...");
+if($("customerName"))$("customerName").placeholder=language==="ar"?"اكتب اسمك":"Enter your name";
+if($("customerPhone"))$("customerPhone").placeholder=language==="ar"?"07xxxxxxxxx":"Phone number";
+if($("customerAddress"))$("customerAddress").placeholder=language==="ar"?"اكتب عنوان التوصيل":"Enter your delivery address";
+if($("orderNotes"))$("orderNotes").placeholder=language==="ar"?"أي ملاحظات إضافية...":"Any additional notes...";
+translateTextNodes()
+}
+const languageObserver=new MutationObserver(()=>translateTextNodes());
+languageObserver.observe(document.body,{childList:true,subtree:true});
 let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],orders=[],favorites=[],profile={name:"",phone:""};
-  let locationData=null,currentMeal=null,currentView="home",lastView="restaurant",trackingToken=null,trackingTimer=null,submissionPending=null;
-  function money(value){return Number(value||0).toLocaleString("ar-IQ")}
+  let locationData=null,currentMeal=null,currentView="restaurants",lastView="restaurant",trackingToken=null,trackingTimer=null,submissionPending=null,isSubmitting=false,lastOrder=null;
+  const PENDING_SUBMISSION_KEY="foodoralq_pending_submission";
+  function money(value){return Number(value||0).toLocaleString(language==="ar"?"ar-IQ":"en-IQ")}
   function esc(value){return String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;")}
+  function jsArg(value){return esc(JSON.stringify(String(value)))}
+  function productFavoriteKey(product,rid=restaurantId){return "p:"+[rid,product.category||"",product.name||""].map(value=>encodeURIComponent(String(value))).join(":")}
+  function parseProductFavorite(key){const parts=String(key).split(":");if(parts.length===4&&parts[0]==="p"){try{return{restaurantId:decodeURIComponent(parts[1]),category:decodeURIComponent(parts[2]),name:decodeURIComponent(parts[3])}}catch(e){return null}}if(parts.length===2&&parts[0]==="p")return{legacy:true,name:parts[1]};return null}
+  function isProductFavorite(product,rid=restaurantId){return favorites.includes(productFavoriteKey(product,rid))||favorites.includes("p:"+product.name)}
   function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2500)}
   function saveState(){localStorage.setItem("foodoralq_cart",JSON.stringify(cart));localStorage.setItem("foodoralq_orders",JSON.stringify(orders));localStorage.setItem("foodoralq_favorites",JSON.stringify(favorites));localStorage.setItem("foodoralq_profile",JSON.stringify(profile))}
   function loadState(){try{cart=JSON.parse(localStorage.getItem("foodoralq_cart")||"[]");orders=JSON.parse(localStorage.getItem("foodoralq_orders")||"[]");favorites=JSON.parse(localStorage.getItem("foodoralq_favorites")||"[]");profile=JSON.parse(localStorage.getItem("foodoralq_profile")||'{"name":"","phone":""}')}catch(e){cart=[];orders=[];favorites=[];profile={name:"",phone:""}}}
-  async function api(url,options={}){const response=await fetch(url,options);let data={};try{data=await response.json()}catch(e){}if(!response.ok){throw new Error(data.error||data.message||"حدث خطأ في الاتصال بالخادم")}return data}
-  function openView(view){currentView=view;document.querySelectorAll(".view").forEach(el=>el.classList.remove("active"));const target=$(view);if(target)target.classList.add("active");document.querySelectorAll(".bottom button").forEach(btn=>btn.classList.toggle("active",btn.dataset.view===view));if(view==="home")renderHome();if(view==="restaurants")renderRestaurants();if(view==="restaurant")renderRestaurant();if(view==="meal")renderMeal();if(view==="cart")renderCart();if(view==="orders")renderOrders();if(view==="favorites")renderFavorites();if(view==="account")renderAccount();if(view==="tracking")refreshTracking();window.scrollTo({top:0,behavior:"smooth"})}
-  async function init(){loadState();updateCart();renderAccount();try{restaurants=await api("/api/restaurants");if(!Array.isArray(restaurants))restaurants=[];renderHome();renderRestaurants()}catch(error){$("homeRestaurants").innerHTML=`<div class="empty">تعذر تحميل المطاعم حالياً.<br>${esc(error.message)}</div>`;$("restaurantList").innerHTML=`<div class="empty">تعذر تحميل المطاعم حالياً.<br>${esc(error.message)}</div>`}}
-  function restaurantCard(r){const fav=favorites.includes("r:"+r.id);const open=r.available!==false;return `<div class="card"><button class="restaurant-card" onclick="selectRestaurant('${esc(r.id)}')"><div class="restaurant-img">🍽️</div><h3>${esc(r.name)}</h3><div class="muted">${open?"مفتوح الآن":"مغلق حالياً"}</div><div class="meta"><span class="pill">⭐ ${esc(r.rating||"4.8")}</span><span class="pill">${open?"متاح":"غير متاح"}</span></div></button><div class="actions"><button class="outline fav ${fav?"active":""}" onclick="event.stopPropagation();toggleFav('r:${esc(r.id)}')">${fav?"❤️":"♡"}</button><button class="primary" style="flex:1" onclick="selectRestaurant('${esc(r.id)}')">عرض المطعم</button></div></div>`}
+  async function api(url,options={}){const response=await fetch(url,options);let data={};try{data=await response.json()}catch(e){}if(!response.ok){const error=new Error(data.error||data.message||"حدث خطأ في الاتصال بالخادم");error.httpStatus=response.status;error.code=data.error||"";throw error}return data}
+  function syncSelectionMode(){const pickerOnly=!restaurantId;document.body.classList.toggle("restaurant-selection",pickerOnly);$("globalSearch").placeholder=language==="ar"?(pickerOnly?"ابحث عن مطعم...":"ابحث عن مطعم أو وجبة..."):(pickerOnly?"Search restaurants...":"Search restaurants or meals...")}
+  function openView(view){if(!restaurantId&&view!=="restaurants")view="restaurants";syncSelectionMode();currentView=view;document.querySelectorAll(".view").forEach(el=>el.classList.remove("active"));const target=$(view);if(target)target.classList.add("active");document.querySelectorAll(".bottom button").forEach(btn=>btn.classList.toggle("active",btn.dataset.view===view));if(view==="home")renderHome();if(view==="restaurants")renderRestaurants();if(view==="restaurant")renderRestaurant();if(view==="meal")renderMeal();if(view==="cart")renderCart();if(view==="checkout"){renderCheckoutDefaults()}if(view==="confirmation")renderConfirmation();if(view==="orders")renderOrders();if(view==="favorites")renderFavorites();if(view==="account")renderAccount();if(view==="tracking")refreshTracking();window.scrollTo({top:0,behavior:"smooth"})}
+  async function init(){loadState();syncSelectionMode();updateCart();renderAccount();$("restaurantList").innerHTML=`<div class="empty">جارٍ تحميل المطاعم...</div>`;try{const response=await api("/api/restaurants");if(Array.isArray(response))restaurants=response;else if(response&&Array.isArray(response.restaurants))restaurants=response.restaurants;else throw new Error("استجابة المطاعم غير صالحة");renderHome();renderRestaurants()}catch(error){restaurants=[];$("homeRestaurants").innerHTML=`<div class="empty">تعذر تحميل المطاعم حالياً.<br>${esc(error.message)}</div>`;$("restaurantList").innerHTML=`<div class="empty">تعذر تحميل المطاعم حالياً.<br>${esc(error.message)}</div>`}}
+  function restaurantCard(r){const fav=favorites.includes("r:"+r.id);const open=r.available!==false;const rating=r.rating!==undefined&&r.rating!==null&&r.rating!==""?`<span class="pill">⭐ ${esc(r.rating)}</span>`:"";return `<div class="card"><button class="restaurant-card" onclick="selectRestaurant('${esc(r.id)}')"><div class="restaurant-img">🍽️</div><h3>${esc(r.name)}</h3><div class="muted">${open?"مفتوح الآن":"مغلق حالياً"}</div><div class="meta">${rating}<span class="pill">${open?"متاح":"غير متاح"}</span></div></button><div class="actions"><button class="outline fav ${fav?"active":""}" onclick="event.stopPropagation();toggleFav('r:${esc(r.id)}')">${fav?"❤️":"♡"}</button><button class="primary" style="flex:1" onclick="selectRestaurant('${esc(r.id)}')">عرض المطعم</button></div></div>`}
   function renderHome(){$("homeRestaurants").innerHTML=restaurants.length?restaurants.slice(0,6).map(restaurantCard).join(""):`<div class="empty">لا توجد مطاعم متاحة حالياً.</div>`}
   function renderRestaurants(){const q=($("globalSearch")?.value||"").trim().toLowerCase();let list=restaurants;if(q)list=list.filter(r=>String(r.name||"").toLowerCase().includes(q));$("restaurantList").innerHTML=list.length?list.map(restaurantCard).join(""):`<div class="empty">لا توجد نتائج مطابقة.</div>`}
 
   async function selectRestaurant(id){
   restaurantId=String(id);
   category="الكل";
+  products=[];
+  if($("globalSearch"))$("globalSearch").value="";
   openView("restaurant");
   $("restaurantDetail").innerHTML=`<div class="empty">جارٍ تحميل المنيو...</div>`;
+  $("categoryList").innerHTML="";
+  $("menuCount").textContent="";
+  $("productList").innerHTML=`<div class="empty">جارٍ تحميل المنيو...</div>`;
   try{
   const data=await api("/api/restaurants/"+encodeURIComponent(id)+"/menu");
 
@@ -119,7 +229,8 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
 
   const restaurant=restaurants.find(r=>String(r.id)===String(id));
   if(restaurant){
-  $("restaurantDetail").innerHTML=`<div class="restaurant-cover">🍽️</div><div class="restaurant-info"><h1>${esc(restaurant.name)}</h1><div class="muted">${restaurant.available===false?"مغلق حالياً":"مفتوح ويستقبل الطلبات"}</div><div class="meta"><span class="pill">⭐ ${esc(restaurant.rating||"4.8")}</span><span class="pill">📍 الموقع</span></div><div class="actions"><button class="outline fav ${favorites.includes("r:"+restaurant.id)?"active":""}" onclick="toggleFav('r:${esc(restaurant.id)}')">${favorites.includes("r:"+restaurant.id)?"❤️":"♡"}المفضلة</button></div></div>`
+  const rating=restaurant.rating!==undefined&&restaurant.rating!==null&&restaurant.rating!==""?`<span class="pill">⭐ ${esc(restaurant.rating)}</span>`:"";
+  $("restaurantDetail").innerHTML=`<div class="restaurant-cover">🍽️</div><div class="restaurant-info"><h1>${esc(restaurant.name)}</h1><div class="muted">${restaurant.available===false?"مغلق حالياً":"مفتوح ويستقبل الطلبات"}</div><div class="meta">${rating}<span class="pill">${restaurant.available===false?"غير متاح":"متاح"}</span></div><div class="actions"><button class="outline fav ${favorites.includes("r:"+restaurant.id)?"active":""}" onclick="toggleFav('r:${esc(restaurant.id)}')">${favorites.includes("r:"+restaurant.id)?"❤️":"♡"}المفضلة</button></div></div>`
   }
   renderCategories();
   renderProducts()
@@ -131,25 +242,25 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   }
   }
 
-  function renderCategories(){const cats=["الكل",...new Set(products.map(p=>p.category).filter(Boolean))];$("categoryList").innerHTML=cats.map(c=>`<button class="category ${c===category?"active":""}" onclick="selectCategory('${esc(c)}')">${esc(c)}</button>`).join("")}
+  function renderCategories(){const cats=["الكل",...new Set(products.map(p=>p.category).filter(Boolean))];$("categoryList").innerHTML=cats.map(c=>`<button class="category ${c===category?"active":""}" onclick="selectCategory(${jsArg(c)})">${esc(c)}</button>`).join("")}
   function selectCategory(c){category=c;renderCategories();renderProducts()}
   function renderProducts(){let list=products;if(category!=="الكل")list=list.filter(p=>p.category===category);const q=($("globalSearch")?.value||"").trim().toLowerCase();if(currentView==="restaurant"&&q)list=list.filter(p=>String(p.name||"").toLowerCase().includes(q)||String(p.category||"").toLowerCase().includes(q));$("menuCount").textContent=list.length?`${list.length} وجبة`:"";$("productList").innerHTML=list.length?list.map(foodCard).join(""):`<div class="empty">لا توجد وجبات في هذا القسم.</div>`}
-  function foodCard(p,idx){const fav=favorites.includes("p:"+p.name);return `<div class="card food-card ${p.available===false?"unavailable":""}"><div class="food-img">${esc(p.emoji||"🍽️")}</div><h3>${esc(p.name)}</h3><div class="muted">${esc(p.category||"")}</div><div class="price">${money(p.price)} د.ع</div><div class="actions"><button class="outline" onclick="toggleFav('p:${esc(p.name)}')">${fav?"❤️":"♡"}</button><button class="add" ${p.available?"":"disabled"} onclick="openMealByName('${esc(p.name)}')">${p.available?"عرض وإضافة":"غير متوفر"}</button></div></div>`}
-  function openMealByName(name){const product=products.find(p=>String(p.name)===String(name));if(!product)return;currentMeal=product;lastView="restaurant";openView("meal")}
+  function foodCard(p,idx){const fav=isProductFavorite(p);return `<div class="card food-card ${p.available===false?"unavailable":""}"><div class="food-img">${esc(p.emoji||"🍽️")}</div><h3>${esc(p.name)}</h3><div class="muted">${esc(p.category||"")}</div><div class="price">${money(p.price)} د.ع</div><div class="actions"><button class="outline" onclick="toggleFav(${jsArg(productFavoriteKey(p))})">${fav?"❤️":"♡"}</button><button class="add" ${p.available===false?"disabled":""} onclick="openMealByName(${jsArg(p.name)},${jsArg(p.category||"")})">${p.available===false?"غير متوفر":"عرض وإضافة"}</button></div></div>`}
+  function openMealByName(name,cat){const product=products.find(p=>String(p.name)===String(name)&&(cat===undefined||String(p.category||"")===String(cat)));if(!product)return;currentMeal=product;lastView="restaurant";openView("meal")}
   function renderMeal(){if(!currentMeal)return;const fav=favorites.includes("p:"+currentMeal.name);$("mealDetail").innerHTML=`<div class="card"><div class="food-img" style="height:210px;font-size:85px">${esc(currentMeal.emoji||"🍽️")}</div><h1>${esc(currentMeal.name)}</h1><div class="muted">${esc(currentMeal.category||"")}</div><div class="detail-price">${money(currentMeal.price)} د.ع</div><p class="muted">وجبة من منيو المطعم. السعر المعروض هو السعر الحالي المعتمد من النظام.</p><div class="actions"><button class="outline fav ${fav?"active":""}" onclick="toggleFav('p:${esc(currentMeal.name)}');renderMeal()">${fav?"❤️":"♡"}المفضلة</button><button class="primary" onclick="addToCart(currentMeal)">🛒 إضافة للسلة</button></div></div>`}
-  function addToCart(p){if(!restaurantId)return;const r=restaurants.find(x=>String(x.id)===String(restaurantId));if(cart.length&&cart.some(x=>x.restaurant!==String(restaurantId))){toast("السلة مرتبطة بمطعم آخر");return}const old=cart.find(x=>x.name===p.name&&x.restaurant===String(restaurantId));if(old)old.qty++;else cart.push({restaurant:String(restaurantId),restaurantName:r?.name||"",name:p.name,category:p.category,price:p.price,qty:1});saveState();updateCart();toast("تمت إضافة الوجبة للسلة");openView("cart")}
+  function addToCart(p){if(!restaurantId)return;if(p.available===false){toast("هذه الوجبة غير متاحة حالياً");return}const r=restaurants.find(x=>String(x.id)===String(restaurantId));if(cart.length&&cart.some(x=>x.restaurant!==String(restaurantId))){toast("السلة مرتبطة بمطعم آخر");return}const old=cart.find(x=>x.name===p.name&&x.category===p.category&&x.restaurant===String(restaurantId));if(old)old.qty++;else cart.push({restaurant:String(restaurantId),restaurantName:r?.name||"",name:p.name,category:p.category,price:p.price,qty:1});saveState();updateCart();toast("تمت إضافة الوجبة للسلة");openView("cart")}
   function changeQty(i,d){if(!cart[i])return;cart[i].qty+=d;if(cart[i].qty<=0)cart.splice(i,1);saveState();renderCart();updateCart()}
   function cartTotal(){return cart.reduce((sum,item)=>sum+(Number(item.price)||0)*(Number(item.qty)||0),0)}
   function updateCart(){const total=cartTotal();$("cartFloat").style.display=cart.length?"flex":"none";$("cartFloatTotal").textContent=money(total)+" د.ع"}
   function renderCart(){const c=$("cartContent");updateCart();if(!cart.length){c.innerHTML=`<div class="empty">السلة فارغة حالياً.<br><button class="primary" style="margin-top:12px" onclick="openView('restaurants')">اختيار مطعم</button></div>`;return}c.innerHTML=`<div class="card">${cart.map((x,i)=>`<div class="cart-row"><div class="cart-main"><strong>${esc(x.name)}</strong><small>${money(x.price)} د.ع · ${esc(x.restaurantName)}</small></div><div class="qty"><button onclick="changeQty(${i},-1)">−</button><strong>${x.qty}</strong><button onclick="changeQty(${i},1)">+</button></div></div>`).join("")}<div class="summary"><div class="sumline"><span>المجموع الفرعي</span><strong>${money(cartTotal())} د.ع</strong></div><div class="sumline"><span>التوصيل</span><span>يحدد حسب المطعم</span></div><div class="sumline total"><span>الإجمالي الحالي</span><span>${money(cartTotal())} د.ع</span></div><button class="primary" style="width:100%;margin-top:10px" onclick="openView('checkout')">متابعة للتأكيد</button></div></div>`}
   function continueShopping(){if(restaurantId)openView("restaurant");else openView("restaurants")}
-  function renderCheckoutDefaults(){if(profile.name)$("customerName").value=profile.name;if(profile.phone)$("customerPhone").value=profile.phone}
+  function renderCheckoutDefaults(){if(profile.name)$("customerName").value=profile.name;if(profile.phone)$("customerPhone").value=profile.phone;if(profile.address)$("customerAddress").value=profile.address}
   function requestLocation(){
   if(!navigator.geolocation){toast("المتصفح لا يدعم تحديد الموقع");return}
   toast("جارٍ تحديد موقعك...");
   navigator.geolocation.getCurrentPosition(position=>{
-  const lat=position.coords.latitude,lng=position.coords.longitude;
-  locationData={lat:lat,lng:lng};
+  const lat=position.coords.latitude,lon=position.coords.longitude;
+  locationData={lat:lat,lon:lon};
   $("locationText").textContent=`📍 تم تحديد موقعك`;
   $("checkoutLocationStatus").textContent=`تم تحديد الموقع بنجاح`;
   toast("تم تحديد موقعك بنجاح");
@@ -177,22 +288,47 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
 
   function showFavorites(){openView("favorites")}
 
-  function renderFavorites(){
+  let favoritesRenderVersion=0;
+  async function renderFavorites(){
   const container=$("favoritesContent");
+  const renderVersion=++favoritesRenderVersion;
   if(!favorites.length){
   container.innerHTML=`<div class="empty">لا توجد عناصر في المفضلة حالياً.<br><button class="primary" style="margin-top:12px" onclick="openView('restaurants')">تصفح المطاعم</button></div>`;
   return
   }
   const restaurantFavorites=favorites.filter(x=>x.startsWith("r:")).map(x=>x.substring(2));
-  const productFavorites=favorites.filter(x=>x.startsWith("p:")).map(x=>x.substring(2));
   let html="";
   const favRestaurants=restaurants.filter(r=>restaurantFavorites.includes(String(r.id)));
   if(favRestaurants.length)html+=`<div class="section-head"><h2>المطاعم</h2></div><div class="grid">${favRestaurants.map(restaurantCard).join("")}</div>`;
-  const favProducts=products.filter(p=>productFavorites.includes(String(p.name)));
-  if(favProducts.length)html+=`<div class="section-head"><h2>الوجبات</h2></div><div class="grid">${favProducts.map(foodCard).join("")}</div>`;
-  if(!html)html=`<div class="empty">لم يتم العثور على العناصر المفضلة.</div>`;
-  container.innerHTML=html;
+  const productFavorites=favorites.filter(key=>key.startsWith("p:")).map(parseProductFavorite).filter(Boolean);
+  if(!productFavorites.length){container.innerHTML=html||`<div class="empty">لم يتم العثور على العناصر المفضلة.</div>`;return}
+  container.innerHTML=html+`<div class="section-head"><h2>الوجبات</h2></div><div id="favoriteProducts" class="grid"><div class="empty">جارٍ تحميل المفضلة...</div></div>`;
+  const grouped=new Map();
+  for(const favorite of productFavorites){
+  const restaurantIds=favorite.legacy?(restaurantId?[String(restaurantId)]:[]):[favorite.restaurantId];
+  for(const rid of restaurantIds){if(!grouped.has(rid))grouped.set(rid,[]);grouped.get(rid).push(favorite)}
   }
+  let productHtml="";
+  let failedLoads=0;
+  for(const [rid,refs] of grouped){
+  try{
+  const data=await api("/api/restaurants/"+encodeURIComponent(rid)+"/menu");
+  const menuProducts=Array.isArray(data.categories)?data.categories.flatMap(section=>(Array.isArray(section.products)?section.products:[]).map(product=>({name:String(product.name||""),category:String(section.name||""),price:Number(product.price||0),available:product.available!==false}))):[];
+  for(const favorite of refs){
+  const product=menuProducts.find(item=>item.name===favorite.name&&(favorite.legacy||item.category===favorite.category));
+  if(!product)continue;
+  const key=productFavoriteKey(product,rid);
+  productHtml+=`<div class="card food-card ${product.available?"":"unavailable"}"><div class="food-img">🍽️</div><h3>${esc(product.name)}</h3><div class="muted">${esc(product.category)}</div><div class="price">${money(product.price)} د.ع</div><div class="actions"><button class="outline" data-favorite-key="${esc(key)}" onclick="removeFavoriteFromButton(this)">♡</button><button class="add" data-rid="${esc(rid)}" data-category="${esc(product.category)}" data-name="${esc(product.name)}" ${product.available?"":"disabled"} onclick="openFavoriteProductFromButton(this)">${product.available?"عرض في المنيو":"غير متوفر"}</button></div></div>`
+  }
+  }catch(error){failedLoads++}
+  }
+  if(renderVersion!==favoritesRenderVersion)return;
+  const productContainer=$("favoriteProducts");
+  if(productContainer)productContainer.innerHTML=productHtml||`<div class="empty">${failedLoads?"تعذر تحميل المنيو للمفضلة.":"لم تعد هذه الوجبة متاحة في المنيو الحالي."}<br><button class="outline" style="margin-top:12px" onclick="renderFavorites()">إعادة المحاولة</button></div>`;
+  }
+  function removeFavoriteFromButton(button){toggleFav(button.dataset.favoriteKey)}
+  async function openFavoriteProductFromButton(button){await openFavoriteProduct(button.dataset.rid,button.dataset.category,button.dataset.name)}
+  async function openFavoriteProduct(rid,cat,name){await selectRestaurant(rid);const product=products.find(item=>item.name===name&&item.category===cat);if(!product){toast("لم تعد هذه الوجبة متاحة في المنيو الحالي");return}currentMeal=product;lastView="restaurant";openView("meal")}
 
   function renderAccount(){
   if(!$("profileName"))return;
@@ -201,9 +337,9 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   }
 
   function editProfile(){
-  const name=prompt("اكتب اسمك",profile.name||"");
+  const name=prompt(language==="ar"?"اكتب اسمك":"Enter your name",profile.name||"");
   if(name===null)return;
-  const phone=prompt("اكتب رقم هاتفك",profile.phone||"");
+  const phone=prompt(language==="ar"?"اكتب رقم هاتفك":"Enter your phone number",profile.phone||"");
   if(phone===null)return;
   profile.name=name.trim();
   profile.phone=phone.trim();
@@ -213,7 +349,7 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   toast("تم حفظ بياناتك");
   }
 
-  function toggleLanguage(){toast("اللغة العربية مفعلة حالياً")}
+  function toggleLanguage(){language=language==="ar"?"en":"ar";try{localStorage.setItem("foodoralq_language",language)}catch(e){}applyLanguage();toast(language==="ar"?"تم تفعيل العربية":"English enabled")}
 
   function showHelp(){toast("للمساعدة اختر المطعم ثم الوجبة وأكمل الطلب")}
 
@@ -222,7 +358,8 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   const restaurant=restaurants.find(r=>String(r.id)===String(restaurantId));
   if(!restaurant){openView("restaurants");return}
   const fav=favorites.includes("r:"+restaurant.id);
-  $("restaurantDetail").innerHTML=`<div class="restaurant-cover">🍽️</div><div class="restaurant-info"><h1>${esc(restaurant.name)}</h1><div class="muted">${restaurant.available===false?"مغلق حالياً":"مفتوح ويستقبل الطلبات"}</div><div class="meta"><span class="pill">⭐ ${esc(restaurant.rating||"4.8")}</span><span class="pill">${restaurant.available===false?"غير متاح":"متاح"}</span></div><div class="actions"><button class="outline fav ${fav?"active":""}" onclick="toggleFav('r:${esc(restaurant.id)}')">${fav?"❤️":"♡"} المفضلة</button><button class="outline" onclick="continueShopping()">🛒 السلة</button></div></div>`;
+  const rating=restaurant.rating!==undefined&&restaurant.rating!==null&&restaurant.rating!==""?`<span class="pill">⭐ ${esc(restaurant.rating)}</span>`:"";
+  $("restaurantDetail").innerHTML=`<div class="restaurant-cover">🍽️</div><div class="restaurant-info"><h1>${esc(restaurant.name)}</h1><div class="muted">${restaurant.available===false?"مغلق حالياً":"مفتوح ويستقبل الطلبات"}</div><div class="meta">${rating}<span class="pill">${restaurant.available===false?"غير متاح":"متاح"}</span></div><div class="actions"><button class="outline fav ${fav?"active":""}" onclick="toggleFav('r:${esc(restaurant.id)}')">${fav?"❤️":"♡"} المفضلة</button><button class="outline" onclick="continueShopping()">🛒 السلة</button></div></div>`;
   }
 
   function backFromMeal(){openView(lastView||"restaurant")}
@@ -234,7 +371,8 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   if(!phone){toast("اكتب رقم الهاتف");$("customerPhone").focus();return false}
   if(!consent){toast("يجب الموافقة على إرسال بيانات الطلب");return false}
   const deliveryMethod=$("deliveryMethod").value;
-  if(deliveryMethod==="delivery"&&!locationData){toast("حدد موقعك للتوصيل");return false}
+  if(deliveryMethod==="delivery"&&!$("customerAddress").value.trim()){toast("اكتب عنوان التوصيل");$("customerAddress").focus();return false}
+  if(deliveryMethod==="delivery"&&!locationData){toast("حدد موقعك لإكمال الطلب");return false}
   return true
   }
 
@@ -247,38 +385,86 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   phone:$("customerPhone").value.trim(),
   customer_name:$("customerName").value.trim(),
   customerName:$("customerName").value.trim(),
-  location:locationData,
+  location:deliveryMethod==="delivery"&&locationData?{lat:locationData.lat,lon:locationData.lon}:null,
+  address:$("customerAddress").value.trim(),
   delivery_method:deliveryMethod,
   payment_method:paymentMethod,
   notes:notes,
   total:cartTotal(),
   submission_id:crypto.randomUUID(),
+  consent:$("consent").checked,
   website:$("website").value||""
   }
   }
 
+  async function submissionFingerprint(payload){
+  const data={restaurant_id:payload.restaurant_id,items:payload.items,phone:payload.phone,customer_name:payload.customer_name,location:payload.location,address:payload.address,delivery_method:payload.delivery_method,payment_method:payload.payment_method,notes:payload.notes,consent:payload.consent};
+  const bytes=new TextEncoder().encode(JSON.stringify(data));
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("")
+  }
+
+  async function getSubmissionId(payload){
+  const fingerprint=await submissionFingerprint(payload);
+  let previous=null;
+  try{previous=JSON.parse(localStorage.getItem(PENDING_SUBMISSION_KEY)||"null")}catch(e){}
+  if(previous&&previous.id){
+  if(previous.fingerprint===fingerprint)return previous.id;
+  let existing;
+  try{existing=await api("/api/order-submissions/"+encodeURIComponent(previous.id))}
+  catch(error){throw new Error("تعذر التحقق من محاولة الطلب السابقة. أعد المحاولة دون تغيير الطلب حتى لا يتكرر.")}
+  if(existing.status==="pending"||existing.status==="processing")throw new Error("يوجد طلب سابق قيد المعالجة؛ انتظر نتيجته قبل تعديل الطلب.")
+  localStorage.removeItem(PENDING_SUBMISSION_KEY);
+  if(existing.status==="accepted")throw new Error("تم قبول الطلب السابق بالفعل. راجع الطلبات قبل إرسال طلب جديد.")
+  }
+  const id=crypto.randomUUID();
+  localStorage.setItem(PENDING_SUBMISSION_KEY,JSON.stringify({id,fingerprint}));
+  return id
+  }
+
+  async function waitForOrderSubmission(id){
+  const deadline=Date.now()+90000;
+  while(Date.now()<deadline){
+  try{
+  const result=await api("/api/order-submissions/"+encodeURIComponent(id));
+  if(result.status==="accepted")return result;
+  if(result.status==="rejected"){const error=new Error(result.error||"تم رفض الطلب");error.permanent=true;throw error}
+  if(result.status!=="pending"&&result.status!=="processing"){const error=new Error("حالة الطلب غير معروفة");error.permanent=true;throw error}
+  }catch(error){
+  if(error.permanent)throw error;
+  if(error.httpStatus&&error.httpStatus<500&&error.httpStatus!==404)throw error
+  }
+  await new Promise(resolve=>setTimeout(resolve,1500))
+  }
+  throw new Error("تأخر تأكيد الطلب. يمكنك إعادة المحاولة دون إنشاء طلب مكرر.")
+  }
+
   async function submitOrder(event){
   event.preventDefault();
+  if(isSubmitting)return;
   if(!validateCheckout())return;
   const status=$("checkoutStatus"),button=event.target.querySelector('button[type="submit"]');
   status.textContent="جارٍ إرسال الطلب...";
+  isSubmitting=true;
   if(button){button.disabled=true;button.textContent="جارٍ الإرسال..."}
   const payload=buildOrderPayload();
-  submissionPending=payload.submission_id;
   try{
-  const result=await api("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  if(result.status==="accepted"||result.status==="queued"||result.status==="processing"||result.order_id){
-  const localOrder={id:result.order_id||("WEB-"+Date.now()),submission_id:payload.submission_id,restaurant_id:payload.restaurant_id,restaurant_name:payload.restaurant_name,items:payload.items,total:payload.total,phone:payload.phone,customer_name:payload.customer_name,location:payload.location,delivery_method:payload.delivery_method,payment_method:payload.payment_method,notes:payload.notes,status:"new",tracking_token:result.tracking_token||null,created_at:new Date().toISOString()};
-  orders.unshift(localOrder);orders=orders.slice(0,50);saveState();
+  payload.submission_id=await getSubmissionId(payload);
+  submissionPending=payload.submission_id;
+  const submissionResponse=await api("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const result=await waitForOrderSubmission(payload.submission_id);
+  const localOrder={id:result.order_id,submission_id:payload.submission_id,restaurant_id:payload.restaurant_id,restaurant_name:payload.restaurant_name,items:payload.items,total:Number(submissionResponse.quoted_total||payload.total),phone:payload.phone,customer_name:payload.customer_name,address:payload.address,location:payload.location,delivery_method:payload.delivery_method,payment_method:payload.payment_method,notes:payload.notes,status:"new",tracking_token:result.tracking_token||null,created_at:new Date().toISOString()};
+  orders=orders.filter(order=>order.submission_id!==payload.submission_id);orders.unshift(localOrder);orders=orders.slice(0,50);
+  profile.name=payload.customer_name;profile.phone=payload.phone;profile.address=payload.address;lastOrder=localOrder;
+  saveState();localStorage.removeItem(PENDING_SUBMISSION_KEY);
   if(result.tracking_token)trackingToken=result.tracking_token;
   cart=[];saveState();updateCart();status.textContent="تم إرسال الطلب بنجاح.";toast("تم إرسال طلبك بنجاح");
-  if(result.tracking_token)setTimeout(()=>openView("tracking"),500);else setTimeout(()=>openView("orders"),500);
-  }else{throw new Error(result.error||"لم يتم قبول الطلب")}
-  }catch(error){console.error(error);status.textContent=error.message||"حدث خطأ أثناء إرسال الطلب";toast("تعذر إرسال الطلب")}
-  finally{if(button){button.disabled=false;button.textContent="تأكيد وإرسال الطلب"}}
+  openView("confirmation");
+  }catch(error){console.error(error);if(error.permanent||(error.httpStatus&&error.httpStatus>=400&&error.httpStatus<500))localStorage.removeItem(PENDING_SUBMISSION_KEY);status.textContent=error.message||"حدث خطأ أثناء إرسال الطلب";toast("تعذر إرسال الطلب")}
+  finally{isSubmitting=false;if(button){button.disabled=false;button.textContent="تأكيد وإرسال الطلب"}}
   }
   function statusText(status){
-  const map={new:"جديد",preparing:"قيد التحضير",ready:"جاهز للتسليم",delivery:"مع مندوب التوصيل",completed:"مكتمل",cancelled:"ملغي",rejected:"مرفوض"};
+  const map={new:"جديد",preparing:"قيد التحضير",ready:"جاهز للتسليم",completed:"مكتمل",cancelled:"ملغي"};
   return map[status]||status||"غير معروف"
   }
 
@@ -301,20 +487,34 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
   container.innerHTML=orders.map(orderCard).join("")
   }
 
-  function reorder(id){
+  function renderConfirmation(){
+  const container=$("confirmationContent");
+  if(!lastOrder){container.innerHTML=`<div class="empty">لا توجد تفاصيل لطلب حديث.</div>`;return}
+  container.innerHTML=`<div class="card"><div class="profile"><div class="avatar">✓</div><div><strong>تم استلام طلبك</strong><div class="muted">طلب #${esc(lastOrder.id)} · ${esc(lastOrder.restaurant_name)}</div></div></div><div class="sumline" style="margin-top:16px"><span>الإجمالي</span><strong>${money(lastOrder.total)} د.ع</strong></div><div class="muted">سيتم تحديث الحالة من خلال نظام المطعم الحالي.</div><div class="actions">${lastOrder.tracking_token?`<button class="primary" onclick="trackOrder('${esc(lastOrder.tracking_token)}')">📍 تتبع الطلب</button>`:""}<button class="outline" onclick="openView('orders')">عرض الطلبات</button><button class="outline" onclick="openView('restaurants')">طلب جديد</button></div></div>`
+  }
+
+  async function reorder(id){
   const order=orders.find(x=>String(x.id)===String(id));
   if(!order){toast("تعذر العثور على الطلب");return}
   if(!Array.isArray(order.items)||!order.items.length){toast("لا توجد وجبات في هذا الطلب");return}
-  cart=order.items.map(item=>({restaurant:String(order.restaurant_id),restaurantName:order.restaurant_name,name:item.name,category:item.category||"",price:Number(item.unit_price||item.price||0),qty:Number(item.qty||1)}));
-  restaurantId=String(order.restaurant_id);
-  saveState();updateCart();openView("cart");
+  const rid=String(order.restaurant_id);
+  try{
+  const data=await api("/api/restaurants/"+encodeURIComponent(rid)+"/menu");
+  if(!data||!Array.isArray(data.categories))throw new Error("تعذر قراءة منيو المطعم");
+  const currentProducts=data.categories.flatMap(section=>(Array.isArray(section.products)?section.products:[]).map(product=>({name:String(product.name||""),category:String(section.name||""),price:Number(product.price||0),available:product.available!==false})));
+  const missing=order.items.some(item=>!currentProducts.some(product=>product.name===String(item.name)&&product.category===String(item.category||"")&&product.available));
+  if(missing){
+  restaurantId=rid;products=currentProducts;category="الكل";openView("restaurant");renderCategories();renderProducts();toast("تغيرت بعض الوجبات أو لم تعد متاحة؛ راجع المنيو قبل إعادة الطلب");return
+  }
+  cart=order.items.map(item=>{const product=currentProducts.find(current=>current.name===String(item.name)&&current.category===String(item.category||""));return{restaurant:rid,restaurantName:order.restaurant_name,name:product.name,category:product.category,price:product.price,qty:Number(item.qty||1)}});
+  restaurantId=rid;products=currentProducts;category="الكل";saveState();updateCart();openView("cart")
+  }catch(error){toast(error.message||"تعذر إعادة الطلب")}
   }
 
   async function trackOrder(token){
   if(!token){toast("لا يوجد رمز تتبع لهذا الطلب");return}
   trackingToken=token;
   openView("tracking");
-  await refreshTracking();
   }
 
   async function refreshTracking(){
@@ -333,7 +533,7 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
 
   function renderTracking(order){
   const status=order.status||"new";
-  const steps=[["new","جديد"],["preparing","قيد التحضير"],["ready","جاهز"],["delivery","التوصيل"],["completed","مكتمل"]];
+  const steps=[["new","جديد"],["preparing","قيد التحضير"],["ready","جاهز"],["completed","مكتمل"]];
   const currentIndex=steps.findIndex(x=>x[0]===status);
   const htmlSteps=steps.map((step,index)=>`<div class="step ${index<=currentIndex?"active":""}"><span></span>${step[1]}</div>`).join("");
   $("trackingContent").innerHTML=`<div class="card"><h3>طلب #${esc(order.order_id||order.id||"")}</h3><div class="muted">${esc(order.restaurant_name||"المطعم")}</div><div class="statusbar">${htmlSteps}</div><div class="sumline"><span>الحالة</span><strong>${esc(statusText(status))}</strong></div><div class="sumline"><span>الإجمالي</span><strong>${money(order.total)} د.ع</strong></div>${status==="cancelled"?`<div class="danger" style="margin-top:12px;padding:12px;border-radius:12px">تم إلغاء الطلب.</div>`:""}</div>`;
@@ -350,6 +550,7 @@ let restaurants=[],products=[],restaurantId=null,category="الكل",cart=[],ord
 
   window.addEventListener("beforeunload",()=>{saveState()});
 
+  applyLanguage();
   init();
   </script>
   </body>

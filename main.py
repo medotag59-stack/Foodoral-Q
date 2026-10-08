@@ -1,4 +1,5 @@
 import asyncio
+from html import escape as html_escape
 import json
 import os
 import secrets
@@ -844,6 +845,22 @@ def format_order(order):
         f"📌 الحالة: {STATUS_LABELS.get(status, status)}\n\n"
         f"🛒 <b>الطلب:</b>\n"
     )
+
+    customer_name = order.get("customer_name")
+    if customer_name:
+        text += f"\n🧑 الاسم: <b>{html_escape(str(customer_name))}</b>"
+    address = order.get("address")
+    if address:
+        text += f"\n🏠 العنوان: {html_escape(str(address))}"
+    delivery_method = order.get("delivery_method")
+    if delivery_method in {"delivery", "pickup"}:
+        method_label = "توصيل" if delivery_method == "delivery" else "استلام من المطعم"
+        text += f"\n🚗 طريقة الاستلام: {method_label}"
+    if order.get("payment_method") == "cash":
+        text += "\n💵 الدفع نقداً عند الاستلام"
+    notes = order.get("notes")
+    if notes:
+        text += f"\n📝 ملاحظات: {html_escape(str(notes))}"
 
     for item in order.get("items", []):
         name = item.get("name", "منتج")
@@ -4017,8 +4034,13 @@ def find_web_order(submission_id):
 def verify_queued_order_quote(queued_payload):
     payload = {
         "restaurant_id": queued_payload.get("restaurant_id"),
+        "customer_name": queued_payload.get("customer_name"),
         "phone": queued_payload.get("phone"),
         "location": queued_payload.get("location"),
+        "address": queued_payload.get("address"),
+        "delivery_method": queued_payload.get("delivery_method", "delivery"),
+        "payment_method": queued_payload.get("payment_method", "cash"),
+        "notes": queued_payload.get("notes"),
         "items": [
             {
                 "category": item.get("category"),
@@ -4087,8 +4109,13 @@ def create_web_order(submission_id, queued_payload):
         "web_tracking_token": tracking_token,
         "restaurant_id": order_data["restaurant_id"],
         "restaurant_name": order_data["restaurant_name"],
+        "customer_name": order_data["customer_name"],
         "phone": order_data["phone"],
         "location": order_data["location"],
+        "address": order_data["address"],
+        "delivery_method": order_data["delivery_method"],
+        "payment_method": order_data["payment_method"],
+        "notes": order_data["notes"],
         "items": order_data["items"],
         "total": order_data["total"],
         "status": "new",

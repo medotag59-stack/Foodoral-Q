@@ -33,6 +33,9 @@ MAX_ORDER_BODY_BYTES = 16 * 1024
 MAX_ORDER_LINES = 20
 MAX_LINE_QUANTITY = 99
 MAX_ORDER_QUANTITY = 200
+MAX_CUSTOMER_NAME_LENGTH = 120
+MAX_ADDRESS_LENGTH = 500
+MAX_NOTES_LENGTH = 1000
 
 
 class CatalogReadError(Exception):
@@ -191,6 +194,14 @@ def normalize_location(value):
     return {"lat": round(latitude, 6), "lon": round(longitude, 6)}
 
 
+def normalize_order_text(value, max_length, error_code):
+    if value is None:
+        return ""
+    if not isinstance(value, str) or len(value) > max_length:
+        raise OrderRequestError(error_code)
+    return value.strip()
+
+
 def validate_web_order(payload):
     if not isinstance(payload, dict):
         raise OrderRequestError("invalid_payload")
@@ -198,6 +209,38 @@ def validate_web_order(payload):
         raise OrderRequestError("invalid_payload")
     if payload.get("consent") is not True:
         raise OrderRequestError("consent_required")
+
+    customer_name = normalize_order_text(
+        payload.get("customer_name", payload.get("customerName")),
+        MAX_CUSTOMER_NAME_LENGTH,
+        "invalid_customer_name",
+    )
+    address = normalize_order_text(
+        payload.get("address"),
+        MAX_ADDRESS_LENGTH,
+        "invalid_address",
+    )
+    notes = normalize_order_text(
+        payload.get("notes"),
+        MAX_NOTES_LENGTH,
+        "invalid_notes",
+    )
+    delivery_method = payload.get("delivery_method", "delivery")
+    if not isinstance(delivery_method, str) or delivery_method not in {
+        "delivery",
+        "pickup",
+    }:
+        raise OrderRequestError("invalid_delivery_method")
+    payment_method = payload.get("payment_method", "cash")
+    if not isinstance(payment_method, str) or payment_method != "cash":
+        raise OrderRequestError("unsupported_payment_method")
+
+    location_payload = payload.get("location")
+    location = (
+        None
+        if delivery_method == "pickup" and location_payload is None
+        else normalize_location(location_payload)
+    )
 
     restaurant_id = str(payload.get("restaurant_id", "")).strip()
     if not RESTAURANT_ID_PATTERN.fullmatch(restaurant_id):
@@ -280,8 +323,13 @@ def validate_web_order(payload):
     return {
         "restaurant_id": restaurant_id,
         "restaurant_name": restaurant["name"],
+        "customer_name": customer_name,
         "phone": normalize_phone(payload.get("phone")),
-        "location": normalize_location(payload.get("location")),
+        "location": location,
+        "address": address,
+        "delivery_method": delivery_method,
+        "payment_method": payment_method,
+        "notes": notes,
         "items": items,
         "total": total,
     }
