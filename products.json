@@ -1,48 +1,48 @@
 {
-    "🍕 بيتزا": {
-        "بيتزا لحم": {
-            "price": 10000,
-            "available": true
-        },
-        "بيتزا دجاج": {
-            "price": 9000,
-            "available": true
-        }
+  "🍕 بيتزا": {
+    "بيتزا لحم": {
+      "price": 10000,
+      "available": true
     },
-    "🍔 بركر": {
-        "بركر لحم": {
-            "price": 8000,
-            "available": true
-        },
-        "بركر دجاج": {
-            "price": 7000,
-            "available": true
-        }
-    },
-    "🍢 مشاوي": {
-        "كباب": {
-            "price": 12000,
-            "available": true
-        },
-        "تكة": {
-            "price": 13000,
-            "available": true
-        }
-    },
-    "🍽️ شرقي": {
-        "دولمة": {
-            "price": 9000,
-            "available": true
-        },
-        "برياني": {
-            "price": 8000,
-            "available": true
-        }
-    },
-    "شاورما": {
-        "صاج دجاج": {
-            "price": 3500,
-            "available": true
-        }
+    "بيتزا دجاج": {
+      "price": 9000,
+      "available": true
     }
+  },
+  "🍔 بركر": {
+    "بركر لحم": {
+      "price": 8000,
+      "available": true
+    },
+    "بركر دجاج": {
+      "price": 7000,
+      "available": true
+    }
+  },
+  "🍢 مشاوي": {
+    "كباب": {
+      "price": 12000,
+      "available": true
+    },
+    "تكة": {
+      "price": 13000,
+      "available": true
+    }
+  },
+  "🍽️ شرقي": {
+    "دولمة": {
+      "price": 9000,
+      "available": true
+    },
+    "برياني": {
+      "price": 8000,
+      "available": true
+    }
+  },
+  "شاورما": {
+    "صاج دجاج": {
+      "price": 3500,
+      "available": true
+    }
+  }
 }
