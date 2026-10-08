@@ -5,17 +5,30 @@ import re
 import secrets
 import unicodedata
 import uuid
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from foodoralq_db import bot_polling_lock_held
+from foodoralq_catalog_store import update_json_file
+from foodoralq_db import bot_polling_lock_held, connect_database
 from foodoralq_order_queue import (
     enqueue_order,
     get_order_submission,
     initialize_order_queue,
 )
-from foodoralq_order_store import load_orders
+from foodoralq_order_store import load_orders, update_order_status
+from foodoralq_web_accounts import (
+    create_admin_session,
+    create_customer_session,
+    get_customer_data,
+    record_admin_audit,
+    redeem_web_login_code,
+    resolve_web_principal,
+    save_customer_data,
+    verify_admin_session,
+    verify_customer_session,
+)
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -36,6 +49,17 @@ MAX_ORDER_QUANTITY = 200
 MAX_CUSTOMER_NAME_LENGTH = 120
 MAX_ADDRESS_LENGTH = 500
 MAX_NOTES_LENGTH = 1000
+MAX_MANAGEMENT_BODY_BYTES = 64 * 1024
+ADMIN_COOKIE_NAME = "foodoralq_web_admin"
+CUSTOMER_COOKIE_NAME = "foodoralq_customer"
+ORDER_STATUSES = {"new", "preparing", "ready", "completed", "cancelled"}
+ALLOWED_STATUS_TRANSITIONS = {
+    "new": {"preparing", "cancelled"},
+    "preparing": {"ready", "cancelled"},
+    "ready": {"completed", "cancelled"},
+    "completed": set(),
+    "cancelled": set(),
+}
 
 
 class CatalogReadError(Exception):

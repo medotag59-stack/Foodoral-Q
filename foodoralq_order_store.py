@@ -65,3 +65,113 @@ def find_web_order(submission_id):
             (submission_id,),
         ).fetchone()
     return row["order_data"] if row else None
+
+
+def load_customer_orders(customer_id, limit=100):
+    with connect_database() as connection:
+        rows = connection.execute(
+            """
+            SELECT order_data
+            FROM foodoralq_orders
+            WHERE order_data ->> 'web_customer_id' = %s
+            ORDER BY position DESC, order_id DESC
+            LIMIT %s
+            """,
+            (str(customer_id), int(limit)),
+        ).fetchall()
+    result = []
+    for row in rows:
+        order = row["order_data"]
+        result.append(
+            {
+                "id": str(order.get("id", "")),
+                "restaurant_id": str(order.get("restaurant_id", "")),
+                "restaurant_name": str(order.get("restaurant_name", "")),
+                "status": str(order.get("status", "new")),
+                "total": order.get("total", 0),
+                "items": order.get("items", []),
+                "tracking_token": order.get("web_tracking_token"),
+            }
+        )
+    return result
+
+
+def update_order_status(
+    order_id, status, restaurant_id=None, queue_notification=True
+):
+    with connect_database() as connection:
+        with connection.transaction():
+            row = connection.execute(
+                """
+                UPDATE foodoralq_orders
+                SET order_data = jsonb_set(order_data, '{status}', to_jsonb(%s::text), true)
+                WHERE order_id = %s
+                  AND (%s IS NULL OR order_data ->> 'restaurant_id' = %s)
+                RETURNING order_data
+                """,
+                (
+                    str(status),
+                    str(order_id),
+                    str(restaurant_id) if restaurant_id is not None else None,
+                    str(restaurant_id) if restaurant_id is not None else None,
+                ),
+            ).fetchone()
+            if not row:
+                return None
+            order = row["order_data"]
+            user_id = order.get("user_id")
+            if (
+                queue_notification
+                and user_id
+                and status in {"preparing", "ready", "completed", "cancelled"}
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO foodoralq_web_notification_outbox
+                        (order_id, telegram_user_id, status)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (order_id, telegram_user_id, status) DO NOTHING
+                    """,
+                    (str(order_id), int(user_id), str(status)),
+                )
+            return order
+
+
+def claim_web_status_notifications(limit=10):
+    with connect_database() as connection:
+        with connection.transaction():
+            rows = connection.execute(
+                """
+                WITH pending AS (
+                    SELECT notification_id
+                    FROM foodoralq_web_notification_outbox
+                    WHERE delivered_at IS NULL AND next_attempt_at <= now()
+                    ORDER BY notification_id
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT %s
+                )
+                UPDATE foodoralq_web_notification_outbox AS notification
+                SET attempts = attempts + 1,
+                    next_attempt_at = now() + interval '30 seconds'
+                FROM pending
+                WHERE notification.notification_id = pending.notification_id
+                RETURNING notification.notification_id,
+                          notification.order_id,
+                          notification.telegram_user_id,
+                          notification.status
+                """,
+                (int(limit),),
+            ).fetchall()
+    return rows
+
+
+def mark_web_status_notification_delivered(notification_id):
+    with connect_database() as connection:
+        connection.execute(
+            """
+            UPDATE foodoralq_web_notification_outbox
+            SET delivered_at = now()
+            WHERE notification_id = %s AND delivered_at IS NULL
+            """,
+            (int(notification_id),),
+        )

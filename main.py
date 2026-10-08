@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import threading
+import uuid
 from http.server import ThreadingHTTPServer
 
 from aiogram import Bot, Dispatcher, types, F
@@ -31,10 +32,15 @@ from foodoralq_order_queue import (
     retry_order_submission,
 )
 from foodoralq_order_store import (
+    claim_web_status_notifications,
     initialize_order_store,
     load_orders,
+    mark_web_status_notification_delivered,
     save_orders,
+    update_order_status,
 )
+from foodoralq_catalog_store import save_json_atomic
+from foodoralq_web_accounts import issue_web_login_code
 from foodoralq_server import (
     CatalogReadError,
     FoodoralQHandler,
@@ -197,8 +203,7 @@ DEFAULT_PRODUCTS = {
 
 
 def save_json(path, data):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=4)
+    save_json_atomic(path, data)
 
 
 def load_json(path, default):
@@ -894,7 +899,7 @@ async def notify_customer(order, status):
     user_id = order.get("user_id")
 
     if not user_id:
-        return
+        return False
 
     messages = {
         "preparing": (
@@ -922,17 +927,20 @@ async def notify_customer(order, status):
     message = messages.get(status)
 
     if not message:
-        return
+        return False
 
     try:
         await bot.send_message(
             user_id,
             message
         )
+        return True
     except Exception as e:
         print(
-            f"⚠️ تعذر إرسال إشعار للزبون {user_id}: {e}"
+            "⚠️ تعذر إرسال إشعار حالة الطلب للزبون: "
+            f"{type(e).__name__}"
         )
+        return False
 
 
 async def notify_order_edited(order, changes_text):
@@ -985,26 +993,15 @@ async def change_order_status(callback, order_id, new_status):
         )
         return
 
-    orders = load_orders()
-
-    target = None
-
-    for order in orders:
-        if str(order.get("id")) == str(order_id):
-            target = order
-            break
-
+    target = update_order_status(
+        order_id, new_status, queue_notification=False
+    )
     if target is None:
         await callback.answer(
             "❌ الطلب غير موجود",
             show_alert=True
         )
         return
-
-    target["status"] = new_status
-    target["total"] = calculate_order_total(target)
-
-    save_orders(orders)
 
     await notify_customer(
         target,
@@ -1037,6 +1034,36 @@ async def start(message: types.Message):
         "🍔 أهلاً بك في FoodoralQ PRO MAX\n\n"
         "اختر من القائمة أدناه 👇",
         reply_markup=main_menu()
+    )
+
+
+@dp.message(Command("web_login"))
+async def web_login(message: types.Message):
+    telegram_user_id = message.from_user.id
+    if not is_admin(telegram_user_id) and not restaurant_for_manager(
+        telegram_user_id
+    ):
+        await message.answer("❌ هذا الحساب غير مخوّل للدخول إلى لوحة الويب.")
+        return
+
+    try:
+        code = issue_web_login_code(telegram_user_id)
+    except Exception as exc:
+        print(f"⚠️ تعذر إنشاء رمز دخول الويب: {type(exc).__name__}")
+        await message.answer("تعذر إصدار رمز الدخول حالياً. حاول لاحقاً.")
+        return
+
+    if not code:
+        await message.answer(
+            "تم تجاوز عدد طلبات رموز الدخول المسموح بها. حاول بعد 15 دقيقة."
+        )
+        return
+    await message.answer(
+        "رمز دخول لوحة FoodoralQ للويب:\n"
+        f"<code>{html_escape(code)}</code>\n\n"
+        "ينتهي خلال 5 دقائق ويُستخدم مرة واحدة فقط. "
+        "لا تشاركه مع أي شخص.",
+        parse_mode="HTML",
     )
 
 
@@ -3264,14 +3291,18 @@ async def manager_change_status(callback: types.CallbackQuery):
     _,oid,status=callback.data.split(":",2)
     order=find_order(oid)
     if not order or not await manager_guard(callback,order.get("restaurant_id")): return
-    orders=load_orders()
-    for o in orders:
-        if str(o.get("id"))==str(oid):
-            o["status"]=status
-            o["total"]=calculate_order_total(o)
-            order=o
-            break
-    save_orders(orders)
+    if status not in STATUS_LABELS:
+        await callback.answer("❌ حالة الطلب غير مدعومة", show_alert=True)
+        return
+    order = update_order_status(
+        oid,
+        status,
+        restaurant_id=order.get("restaurant_id"),
+        queue_notification=False,
+    )
+    if not order:
+        await callback.answer("❌ الطلب غير موجود", show_alert=True)
+        return
     await notify_customer(order,status)
     await callback.answer("✅ تم تحديث حالة الطلب")
     await manager_view_order(callback)
@@ -4120,6 +4151,12 @@ def create_web_order(submission_id, queued_payload):
         "total": order_data["total"],
         "status": "new",
     }
+    customer_id = queued_payload.get("web_customer_id")
+    if customer_id:
+        try:
+            order["web_customer_id"] = str(uuid.UUID(str(customer_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise OrderRequestError("invalid_customer_session")
     orders.append(order)
     save_orders(orders)
     return order
@@ -4174,6 +4211,25 @@ async def process_web_order_notifications():
             )
 
 
+async def process_web_status_notifications():
+    for notification in claim_web_status_notifications():
+        try:
+            order = find_order(notification["order_id"])
+            if not order:
+                continue
+            order["user_id"] = notification["telegram_user_id"]
+            delivered = await notify_customer(order, notification["status"])
+            if delivered:
+                mark_web_status_notification_delivered(
+                    notification["notification_id"]
+                )
+        except Exception as exc:
+            print(
+                "⚠️ تعذر إرسال إشعار حالة طلب الويب: "
+                f"{type(exc).__name__}"
+            )
+
+
 async def process_web_order_queue():
     initialize_order_queue()
     while True:
@@ -4210,6 +4266,13 @@ async def process_web_order_queue():
             await process_web_order_notifications()
         except Exception as exc:
             print(f"⚠️ تعذر متابعة إشعارات طلبات الويب: {type(exc).__name__}")
+        try:
+            await process_web_status_notifications()
+        except Exception as exc:
+            print(
+                "⚠️ تعذر متابعة إشعارات حالات الطلبات: "
+                f"{type(exc).__name__}"
+            )
         await asyncio.sleep(1)
 
 
