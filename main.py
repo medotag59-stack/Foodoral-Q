@@ -38,6 +38,7 @@ from foodoralq_order_store import (
     mark_web_status_notification_delivered,
     save_orders,
     update_order_status,
+    web_status_notification_outbox_available,
 )
 from foodoralq_catalog_store import save_json_atomic
 from foodoralq_web_accounts import issue_web_login_code
@@ -4232,6 +4233,14 @@ async def process_web_status_notifications():
 
 async def process_web_order_queue():
     initialize_order_queue()
+    try:
+        status_notifications_enabled = web_status_notification_outbox_available()
+    except Exception as exc:
+        status_notifications_enabled = False
+        print(
+            "⚠️ تعذر فحص جدول إشعارات الحالات: "
+            f"{type(exc).__name__}"
+        )
     while True:
         try:
             submission = claim_next_order()
@@ -4266,13 +4275,14 @@ async def process_web_order_queue():
             await process_web_order_notifications()
         except Exception as exc:
             print(f"⚠️ تعذر متابعة إشعارات طلبات الويب: {type(exc).__name__}")
-        try:
-            await process_web_status_notifications()
-        except Exception as exc:
-            print(
-                "⚠️ تعذر متابعة إشعارات حالات الطلبات: "
-                f"{type(exc).__name__}"
-            )
+        if status_notifications_enabled:
+            try:
+                await process_web_status_notifications()
+            except Exception as exc:
+                print(
+                    "⚠️ تعذر متابعة إشعارات حالات الطلبات: "
+                    f"{type(exc).__name__}"
+                )
         await asyncio.sleep(1)
 
 

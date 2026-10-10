@@ -165,6 +165,14 @@ def claim_web_status_notifications(limit=10):
     return rows
 
 
+def web_status_notification_outbox_available():
+    with connect_database() as connection:
+        row = connection.execute(
+            "SELECT to_regclass('public.foodoralq_web_notification_outbox') AS table_name"
+        ).fetchone()
+    return bool(row and row["table_name"])
+
+
 def mark_web_status_notification_delivered(notification_id):
     with connect_database() as connection:
         connection.execute(
