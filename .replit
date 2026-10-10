@@ -44,3 +44,8 @@ outputType = "webview"
 task = "shell.exec"
 args = "PORT=5000 FOODORALQ_ENABLE_TELEGRAM_POLLING=1 python main.py"
 waitForPort = 5000
+
+[userenv]
+
+[userenv.development]
+FOODORALQ_WEB_ORDERS_ENABLED = "1"
