@@ -32,6 +32,8 @@ from foodoralq_order_queue import (
     retry_order_submission,
 )
 from foodoralq_order_store import (
+    ALLOWED_STATUS_TRANSITIONS,
+    InvalidOrderStatusTransition,
     claim_web_status_notifications,
     initialize_order_store,
     load_orders,
@@ -556,6 +558,24 @@ STATUS_LABELS = {
 }
 
 
+def order_status_transition_message(error):
+    if error.already_applied:
+        current_label = STATUS_LABELS.get(
+            error.current_status, error.current_status
+        )
+        return f"ℹ️ الطلب حالياً بهذه الحالة: {current_label}"
+    current_label = STATUS_LABELS.get(
+        error.current_status, error.current_status
+    )
+    requested_label = STATUS_LABELS.get(
+        error.requested_status, error.requested_status
+    )
+    return (
+        f"⚠️ لا يمكن تغيير حالة الطلب من {current_label} "
+        f"إلى {requested_label}."
+    )
+
+
 # =========================================================
 # القائمة الرئيسية للزبون
 # =========================================================
@@ -712,51 +732,72 @@ def admin_keyboard():
     )
 
 
-def order_actions(order_id):
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="✏️ تعديل الطلب",
-                    callback_data=f"edit_order:{order_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="✅ قبول الطلب",
-                    callback_data=f"order_accept:{order_id}"
-                ),
-                InlineKeyboardButton(
-                    text="❌ رفض الطلب",
-                    callback_data=f"order_cancel:{order_id}"
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🍳 قيد التحضير",
-                    callback_data=f"order_preparing:{order_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🚚 جاهز للتسليم",
-                    callback_data=f"order_ready:{order_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="✅ تم التسليم",
-                    callback_data=f"order_completed:{order_id}"
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🔙 رجوع للوحة الإدارة",
-                    callback_data="admin_home"
-                )
-            ],
+def order_status_action_rows(order_id, status, manager=False):
+    status = str(status or "new")
+    allowed = ALLOWED_STATUS_TRANSITIONS.get(status, frozenset())
+    next_status = {
+        "new": "preparing",
+        "preparing": "ready",
+        "ready": "completed",
+    }.get(status)
+    rows = []
+
+    if next_status in allowed:
+        if manager:
+            text = {
+                "preparing": "✅ موافقة الطلب",
+                "ready": "🚚 جاهز للتسليم",
+                "completed": "✅ تم التسليم",
+            }[next_status]
+            callback_data = f"mstatus:{order_id}:{next_status}"
+        else:
+            text = {
+                "preparing": "✅ قبول الطلب",
+                "ready": "🚚 جاهز للتسليم",
+                "completed": "✅ تم التسليم",
+            }[next_status]
+            callback_name = {
+                "preparing": "order_accept",
+                "ready": "order_ready",
+                "completed": "order_completed",
+            }[next_status]
+            callback_data = f"{callback_name}:{order_id}"
+        rows.append(
+            [InlineKeyboardButton(text=text, callback_data=callback_data)]
+        )
+
+    if "cancelled" in allowed:
+        if manager:
+            callback_data = f"mstatus:{order_id}:cancelled"
+            text = "❌ رفض الطلب"
+        else:
+            callback_data = f"order_cancel:{order_id}"
+            text = "❌ رفض الطلب"
+        rows.append(
+            [InlineKeyboardButton(text=text, callback_data=callback_data)]
+        )
+    return rows
+
+
+def order_actions(order_id, status="new"):
+    rows = [
+        [
+            InlineKeyboardButton(
+                text="✏️ تعديل الطلب",
+                callback_data=f"edit_order:{order_id}",
+            )
+        ]
+    ]
+    rows.extend(order_status_action_rows(order_id, status))
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🔙 رجوع للوحة الإدارة",
+                callback_data="admin_home",
+            )
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 # =========================================================
@@ -994,9 +1035,27 @@ async def change_order_status(callback, order_id, new_status):
         )
         return
 
-    target = update_order_status(
-        order_id, new_status, queue_notification=False
-    )
+    try:
+        target = update_order_status(
+            order_id, new_status, queue_notification=False
+        )
+    except InvalidOrderStatusTransition as exc:
+        await callback.answer(
+            order_status_transition_message(exc), show_alert=True
+        )
+        current = find_order(order_id)
+        if current:
+            try:
+                await callback.message.edit_text(
+                    format_order(current),
+                    reply_markup=order_actions(
+                        order_id, current.get("status", "new")
+                    ),
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+        return
     if target is None:
         await callback.answer(
             "❌ الطلب غير موجود",
@@ -1016,7 +1075,9 @@ async def change_order_status(callback, order_id, new_status):
     try:
         await callback.message.edit_text(
             format_order(target),
-            reply_markup=order_actions(order_id),
+            reply_markup=order_actions(
+                order_id, target.get("status", "new")
+            ),
             parse_mode="HTML"
         )
     except Exception:
@@ -1271,7 +1332,9 @@ async def view_order(callback: types.CallbackQuery):
     try:
         await callback.message.edit_text(
             format_order(order),
-            reply_markup=order_actions(order_id),
+            reply_markup=order_actions(
+                order_id, order.get("status", "new")
+            ),
             parse_mode="HTML"
         )
     except Exception:
@@ -1621,16 +1684,16 @@ async def modify_order_item(callback, order_id, index, action):
         )
 
         if is_admin(callback.from_user.id):
-            keyboard = order_actions(order_id)
+            keyboard = order_actions(
+                order_id, target.get("status", "new")
+            )
         else:
-            keyboard = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="✅ موافقة الطلب", callback_data=f"mstatus:{order_id}:preparing")],
-                [InlineKeyboardButton(text="✏️ تعديل الطلب", callback_data=f"edit_order:{order_id}")],
-                [InlineKeyboardButton(text="🚚 جاهز للتسليم", callback_data=f"mstatus:{order_id}:ready")],
-                [InlineKeyboardButton(text="✅ تم التسليم", callback_data=f"mstatus:{order_id}:completed")],
-                [InlineKeyboardButton(text="❌ رفض الطلب", callback_data=f"mstatus:{order_id}:cancelled")],
-                [InlineKeyboardButton(text="🔙 الطلبات", callback_data=f"rm_orders:{target.get('restaurant_id')}")]
-            ])
+            keyboard = manager_web_order_keyboard(
+                order_id,
+                target.get("status", "new"),
+                restaurant_id=target.get("restaurant_id"),
+                include_view=False,
+            )
 
     try:
         await callback.message.edit_text(
@@ -3270,20 +3333,19 @@ async def manager_orders(callback: types.CallbackQuery):
 
 
 @dp.callback_query(F.data.startswith("morder:"))
-async def manager_view_order(callback: types.CallbackQuery):
+async def manager_view_order(callback: types.CallbackQuery, acknowledge=True):
     oid=callback.data.split(":",1)[1]
     order=find_order(oid)
     if not order or not await manager_guard(callback, order.get("restaurant_id")): return
     rid=str(order.get("restaurant_id"))
-    kb=InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ موافقة الطلب",callback_data=f"mstatus:{oid}:preparing")],
-        [InlineKeyboardButton(text="✏️ تعديل الطلب",callback_data=f"edit_order:{oid}")],
-        [InlineKeyboardButton(text="🚚 جاهز للتسليم",callback_data=f"mstatus:{oid}:ready")],
-        [InlineKeyboardButton(text="✅ تم التسليم",callback_data=f"mstatus:{oid}:completed")],
-        [InlineKeyboardButton(text="❌ رفض الطلب",callback_data=f"mstatus:{oid}:cancelled")],
-        [InlineKeyboardButton(text="🔙 الطلبات",callback_data=f"rm_orders:{rid}")],
-    ])
-    await callback.answer()
+    kb=manager_web_order_keyboard(
+        oid,
+        order.get("status", "new"),
+        restaurant_id=rid,
+        include_view=False,
+    )
+    if acknowledge:
+        await callback.answer()
     await callback.message.edit_text(format_order(order),reply_markup=kb,parse_mode="HTML")
 
 
@@ -3295,18 +3357,36 @@ async def manager_change_status(callback: types.CallbackQuery):
     if status not in STATUS_LABELS:
         await callback.answer("❌ حالة الطلب غير مدعومة", show_alert=True)
         return
-    order = update_order_status(
-        oid,
-        status,
-        restaurant_id=order.get("restaurant_id"),
-        queue_notification=False,
-    )
+    try:
+        order = update_order_status(
+            oid,
+            status,
+            restaurant_id=order.get("restaurant_id"),
+            queue_notification=False,
+        )
+    except InvalidOrderStatusTransition as exc:
+        await callback.answer(
+            order_status_transition_message(exc), show_alert=True
+        )
+        current = find_order(oid)
+        if current:
+            await callback.message.edit_text(
+                format_order(current),
+                reply_markup=manager_web_order_keyboard(
+                    oid,
+                    current.get("status", "new"),
+                    restaurant_id=current.get("restaurant_id"),
+                    include_view=False,
+                ),
+                parse_mode="HTML",
+            )
+        return
     if not order:
         await callback.answer("❌ الطلب غير موجود", show_alert=True)
         return
     await notify_customer(order,status)
     await callback.answer("✅ تم تحديث حالة الطلب")
-    await manager_view_order(callback)
+    await manager_view_order(callback, acknowledge=False)
 
 
 @dp.callback_query(F.data.startswith("rm_stats:"))
@@ -4006,47 +4086,37 @@ async def phone(message: types.Message):
     )
 
 
-def manager_web_order_keyboard(order_id):
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="✅ موافقة الطلب",
-                    callback_data=f"mstatus:{order_id}:preparing",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="✏️ تعديل الطلب",
-                    callback_data=f"edit_order:{order_id}",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🚚 جاهز",
-                    callback_data=f"mstatus:{order_id}:ready",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="✅ تم التسليم",
-                    callback_data=f"mstatus:{order_id}:completed",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="❌ رفض",
-                    callback_data=f"mstatus:{order_id}:cancelled",
-                )
-            ],
+def manager_web_order_keyboard(
+    order_id, status="new", restaurant_id=None, include_view=True
+):
+    rows = order_status_action_rows(order_id, status, manager=True)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="✏️ تعديل الطلب",
+                callback_data=f"edit_order:{order_id}",
+            )
+        ]
+    )
+    if include_view:
+        rows.append(
             [
                 InlineKeyboardButton(
                     text="📦 عرض الطلب",
                     callback_data=f"morder:{order_id}",
                 )
-            ],
-        ]
-    )
+            ]
+        )
+    elif restaurant_id is not None:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🔙 الطلبات",
+                    callback_data=f"rm_orders:{restaurant_id}",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def load_orders_strict_for_web():
@@ -4176,7 +4246,9 @@ async def process_web_order_notifications():
                     ADMIN_ID,
                     format_order(order),
                     parse_mode="HTML",
-                    reply_markup=order_actions(order["id"]),
+                    reply_markup=order_actions(
+                        order["id"], order.get("status", "new")
+                    ),
                 )
                 mark_order_notification_sent(
                     submission["submission_id"], "admin"
@@ -4199,7 +4271,11 @@ async def process_web_order_notifications():
                     int(manager_id),
                     format_order(order),
                     parse_mode="HTML",
-                    reply_markup=manager_web_order_keyboard(order["id"]),
+                    reply_markup=manager_web_order_keyboard(
+                        order["id"],
+                        order.get("status", "new"),
+                        restaurant_id=order.get("restaurant_id"),
+                    ),
                 )
                 mark_order_notification_sent(
                     submission["submission_id"], "manager"
@@ -4407,7 +4483,7 @@ async def finish(message):
             ADMIN_ID,
             admin_text,
             parse_mode="HTML",
-            reply_markup=order_actions(order_id)
+            reply_markup=order_actions(order_id, order.get("status", "new"))
         )
         print(f"✅ تم إرسال الطلب #{order_id} إلى السوبر أدمن {ADMIN_ID}")
     except Exception as e:
@@ -4431,14 +4507,11 @@ async def finish(message):
                 int(manager_id),
                 manager_text,
                 parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="✅ موافقة الطلب", callback_data=f"mstatus:{order_id}:preparing")],
-                    [InlineKeyboardButton(text="✏️ تعديل الطلب", callback_data=f"edit_order:{order_id}")],
-                    [InlineKeyboardButton(text="🚚 جاهز", callback_data=f"mstatus:{order_id}:ready")],
-                    [InlineKeyboardButton(text="✅ تم التسليم", callback_data=f"mstatus:{order_id}:completed")],
-                    [InlineKeyboardButton(text="❌ رفض", callback_data=f"mstatus:{order_id}:cancelled")],
-                    [InlineKeyboardButton(text="📦 عرض الطلب", callback_data=f"morder:{order_id}")],
-                ])
+                reply_markup=manager_web_order_keyboard(
+                    order_id,
+                    order.get("status", "new"),
+                    restaurant_id=order.get("restaurant_id"),
+                ),
             )
             print(f"✅ تم إرسال الطلب #{order_id} إلى مدير المطعم {manager_id}")
         except Exception as e:

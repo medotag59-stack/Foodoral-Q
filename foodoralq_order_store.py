@@ -3,6 +3,29 @@ from psycopg.types.json import Jsonb
 from foodoralq_db import connect_database
 
 
+ORDER_STATUSES = frozenset(
+    {"new", "preparing", "ready", "completed", "cancelled"}
+)
+ALLOWED_STATUS_TRANSITIONS = {
+    "new": frozenset({"preparing", "cancelled"}),
+    "preparing": frozenset({"ready", "cancelled"}),
+    "ready": frozenset({"completed", "cancelled"}),
+    "completed": frozenset(),
+    "cancelled": frozenset(),
+}
+
+
+class InvalidOrderStatusTransition(ValueError):
+    def __init__(self, current_status, requested_status):
+        self.current_status = current_status
+        self.requested_status = requested_status
+        self.already_applied = current_status == requested_status
+        super().__init__(
+            f"cannot change order status from {current_status} "
+            f"to {requested_status}"
+        )
+
+
 def initialize_order_store():
     with connect_database() as connection:
         connection.execute("SELECT 1 FROM foodoralq_orders LIMIT 0")
@@ -99,8 +122,36 @@ def load_customer_orders(customer_id, limit=100):
 def update_order_status(
     order_id, status, restaurant_id=None, queue_notification=True
 ):
+    requested_status = str(status)
+    restaurant_filter = str(restaurant_id) if restaurant_id is not None else None
     with connect_database() as connection:
         with connection.transaction():
+            current_row = connection.execute(
+                """
+                SELECT order_data
+                FROM foodoralq_orders
+                WHERE order_id = %s
+                  AND (%s IS NULL OR order_data ->> 'restaurant_id' = %s)
+                FOR UPDATE
+                """,
+                (
+                    str(order_id),
+                    restaurant_filter,
+                    restaurant_filter,
+                ),
+            ).fetchone()
+            if not current_row:
+                return None
+
+            current_order = current_row["order_data"]
+            current_status = str(current_order.get("status") or "new")
+            if requested_status not in ORDER_STATUSES or requested_status not in (
+                ALLOWED_STATUS_TRANSITIONS.get(current_status, frozenset())
+            ):
+                raise InvalidOrderStatusTransition(
+                    current_status, requested_status
+                )
+
             row = connection.execute(
                 """
                 UPDATE foodoralq_orders
@@ -110,10 +161,10 @@ def update_order_status(
                 RETURNING order_data
                 """,
                 (
-                    str(status),
+                    requested_status,
                     str(order_id),
-                    str(restaurant_id) if restaurant_id is not None else None,
-                    str(restaurant_id) if restaurant_id is not None else None,
+                    restaurant_filter,
+                    restaurant_filter,
                 ),
             ).fetchone()
             if not row:
@@ -123,7 +174,8 @@ def update_order_status(
             if (
                 queue_notification
                 and user_id
-                and status in {"preparing", "ready", "completed", "cancelled"}
+                and requested_status
+                in {"preparing", "ready", "completed", "cancelled"}
             ):
                 connection.execute(
                     """
@@ -132,7 +184,7 @@ def update_order_status(
                     VALUES (%s, %s, %s)
                     ON CONFLICT (order_id, telegram_user_id, status) DO NOTHING
                     """,
-                    (str(order_id), int(user_id), str(status)),
+                    (str(order_id), int(user_id), requested_status),
                 )
             return order
 

@@ -17,7 +17,12 @@ from foodoralq_order_queue import (
     get_order_submission,
     initialize_order_queue,
 )
-from foodoralq_order_store import load_orders, update_order_status
+from foodoralq_order_store import (
+    ALLOWED_STATUS_TRANSITIONS,
+    ORDER_STATUSES,
+    load_orders,
+    update_order_status,
+)
 from foodoralq_web_accounts import (
     create_admin_session,
     create_customer_session,
@@ -52,16 +57,6 @@ MAX_NOTES_LENGTH = 1000
 MAX_MANAGEMENT_BODY_BYTES = 64 * 1024
 ADMIN_COOKIE_NAME = "foodoralq_web_admin"
 CUSTOMER_COOKIE_NAME = "foodoralq_customer"
-ORDER_STATUSES = {"new", "preparing", "ready", "completed", "cancelled"}
-ALLOWED_STATUS_TRANSITIONS = {
-    "new": {"preparing", "cancelled"},
-    "preparing": {"ready", "cancelled"},
-    "ready": {"completed", "cancelled"},
-    "completed": set(),
-    "cancelled": set(),
-}
-
-
 class CatalogReadError(Exception):
     pass
 
