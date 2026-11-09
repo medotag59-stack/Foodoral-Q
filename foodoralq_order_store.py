@@ -131,7 +131,7 @@ def update_order_status(
                 SELECT order_data
                 FROM foodoralq_orders
                 WHERE order_id = %s
-                  AND (%s IS NULL OR order_data ->> 'restaurant_id' = %s)
+                  AND (%s::text IS NULL OR order_data ->> 'restaurant_id' = %s)
                 FOR UPDATE
                 """,
                 (
