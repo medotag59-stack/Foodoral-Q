@@ -126,20 +126,27 @@ def update_order_status(
     restaurant_filter = str(restaurant_id) if restaurant_id is not None else None
     with connect_database() as connection:
         with connection.transaction():
-            current_row = connection.execute(
-                """
-                SELECT order_data
-                FROM foodoralq_orders
-                WHERE order_id = %s
-                  AND (%s::text IS NULL OR order_data ->> 'restaurant_id' = %s)
-                FOR UPDATE
-                """,
-                (
-                    str(order_id),
-                    restaurant_filter,
-                    restaurant_filter,
-                ),
-            ).fetchone()
+            if restaurant_filter is None:
+                current_row = connection.execute(
+                    """
+                    SELECT order_data
+                    FROM foodoralq_orders
+                    WHERE order_id = %s
+                    FOR UPDATE
+                    """,
+                    (str(order_id),),
+                ).fetchone()
+            else:
+                current_row = connection.execute(
+                    """
+                    SELECT order_data
+                    FROM foodoralq_orders
+                    WHERE order_id = %s
+                      AND order_data ->> 'restaurant_id' = %s
+                    FOR UPDATE
+                    """,
+                    (str(order_id), restaurant_filter),
+                ).fetchone()
             if not current_row:
                 return None
 
@@ -152,21 +159,31 @@ def update_order_status(
                     current_status, requested_status
                 )
 
-            row = connection.execute(
-                """
-                UPDATE foodoralq_orders
-                SET order_data = jsonb_set(order_data, '{status}', to_jsonb(%s::text), true)
-                WHERE order_id = %s
-                  AND (%s IS NULL OR order_data ->> 'restaurant_id' = %s)
-                RETURNING order_data
-                """,
-                (
-                    requested_status,
-                    str(order_id),
-                    restaurant_filter,
-                    restaurant_filter,
-                ),
-            ).fetchone()
+            if restaurant_filter is None:
+                row = connection.execute(
+                    """
+                    UPDATE foodoralq_orders
+                    SET order_data = jsonb_set(
+                        order_data, '{status}', to_jsonb(%s::text), true
+                    )
+                    WHERE order_id = %s
+                    RETURNING order_data
+                    """,
+                    (requested_status, str(order_id)),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    """
+                    UPDATE foodoralq_orders
+                    SET order_data = jsonb_set(
+                        order_data, '{status}', to_jsonb(%s::text), true
+                    )
+                    WHERE order_id = %s
+                      AND order_data ->> 'restaurant_id' = %s
+                    RETURNING order_data
+                    """,
+                    (requested_status, str(order_id), restaurant_filter),
+                ).fetchone()
             if not row:
                 return None
             order = row["order_data"]

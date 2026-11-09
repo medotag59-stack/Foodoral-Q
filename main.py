@@ -3333,8 +3333,14 @@ async def manager_orders(callback: types.CallbackQuery):
 
 
 @dp.callback_query(F.data.startswith("morder:"))
-async def manager_view_order(callback: types.CallbackQuery, acknowledge=True):
-    oid=callback.data.split(":",1)[1]
+async def manager_view_order(
+    callback: types.CallbackQuery, acknowledge=True, order_id=None
+):
+    oid = (
+        str(order_id)
+        if order_id is not None
+        else callback.data.split(":", 1)[1]
+    )
     order=find_order(oid)
     if not order or not await manager_guard(callback, order.get("restaurant_id")): return
     rid=str(order.get("restaurant_id"))
@@ -3386,7 +3392,7 @@ async def manager_change_status(callback: types.CallbackQuery):
         return
     await notify_customer(order,status)
     await callback.answer("✅ تم تحديث حالة الطلب")
-    await manager_view_order(callback, acknowledge=False)
+    await manager_view_order(callback, acknowledge=False, order_id=oid)
 
 
 @dp.callback_query(F.data.startswith("rm_stats:"))
