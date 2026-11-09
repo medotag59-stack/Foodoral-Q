@@ -397,6 +397,70 @@ class FoodoralQHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
+    def _allowed_api_origin(self):
+        origin = self.headers.get("Origin", "").strip()
+        if not origin:
+            return None
+
+        parsed = urlsplit(origin)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+
+        hostname = parsed.hostname.lower().rstrip(".")
+        if hostname in {"localhost", "127.0.0.1", "::1"}:
+            return origin
+
+        configured_domains = {
+            value.strip().lower().rstrip(".")
+            for key in (
+                "REPLIT_DEV_DOMAIN",
+                "REPLIT_EXPO_DEV_DOMAIN",
+                "EXPO_PUBLIC_DOMAIN",
+            )
+            for value in [os.environ.get(key, "")]
+            if value.strip()
+        }
+        configured_domains.update(
+            value.strip().lower().rstrip(".")
+            for value in os.environ.get("REPLIT_DOMAINS", "").split(",")
+            if value.strip()
+        )
+        if hostname in configured_domains:
+            return origin
+
+        # Replit preview hosts vary by artifact/session. They are permitted
+        # only over HTTPS; credentials are never enabled for cross-origin API calls.
+        if parsed.scheme == "https" and hostname.endswith(
+            (".replit.dev", ".pike.replit.dev", ".replit.app")
+        ):
+            return origin
+        return None
+
+    def end_headers(self):
+        if urlsplit(self.path).path.startswith("/api/"):
+            origin = self._allowed_api_origin()
+            if origin:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        if not urlsplit(self.path).path.startswith("/api/"):
+            self.send_json(404, {"error": "endpoint_not_found"})
+            return
+
+        origin = self._allowed_api_origin()
+        if not origin:
+            self.send_json(403, {"error": "origin_not_allowed"})
+            return
+
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Accept, Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         path = urlsplit(self.path).path
         try:

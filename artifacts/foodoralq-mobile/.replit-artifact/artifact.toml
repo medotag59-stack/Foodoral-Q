@@ -1,0 +1,24 @@
+kind = "mobile"
+previewPath = "/"
+title = "FoodoralQ Mobile"
+description = "تطبيق FoodoralQ للزبائن على Android وiOS، لاختيار المطاعم وتصفح القوائم وإنشاء الطلبات وتتبعها بالعربية والإنجليزية عبر خادم FoodoralQ الحالي."
+version = "1.0.0"
+id = "artifacts/foodoralq-mobile"
+router = "expo-domain"
+
+[[services]]
+name = "expo"
+ensurePreviewReachable = "/status"
+paths = [ "/" ]
+localPort = 25406
+
+[services.development]
+run = "pnpm --filter @workspace/foodoralq-mobile run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/foodoralq-mobile", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/foodoralq-mobile", "run", "serve" ]
+
+[services.env]
+PORT = "25406"
+BASE_PATH = "/"
